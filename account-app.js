@@ -155,7 +155,7 @@ async function removeRecord(kind,id){
  const record=(kind==="doc"?data.documents:data.activities).find(x=>x.id===id);
  if(!record)return;
  if(!confirm("Delete this shared "+(kind==="doc"?"document":"activity")+"? Both accounts will lose access to the record (history is retained)."))return;
- try{await cloud.remove(kind,id,record._meta.version);closeModal();notice("Shared record deleted","success")}
+ try{await cloud.remove(kind,id,editing?.id===id&&editing?.kind===kind?editing.version:record._meta.version);closeModal();notice("Shared record deleted","success")}
  catch(err){notice(err.message||String(err),"error");const target=$("#edit-error");if(target)target.textContent=err.message}
 }
 async function showHistory(id){
