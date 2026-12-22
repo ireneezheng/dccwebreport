@@ -38,7 +38,7 @@ for each row execute function public.dcc_limit_members();
 
 create table if not exists public.dcc_records (
   id text primary key,
-  kind text not null check (kind in ('doc', 'act', 'imp')),
+  kind text not null check (kind in ('doc', 'act')),
   payload jsonb not null default '{}'::jsonb,
   version integer not null default 1,
   created_by uuid not null references auth.users(id),
@@ -199,8 +199,3 @@ with check (
   and realtime.messages.extension = 'presence'
   and (select public.dcc_is_member())
 );
-
-
--- When upgrading an existing database, re-run this constraint migration.
--- Improvement Reports use kind='imp', preserving the same member permissions,
--- version checks, attribution and server audit as documents/activities.
