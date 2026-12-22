@@ -46,6 +46,21 @@ create table if not exists public.dcc_records (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Enforce document identity at the database layer too, to avoid duplicates
+-- when two users create the same number concurrently.
+alter table public.dcc_records
+  drop constraint if exists dcc_payload_must_be_object;
+alter table public.dcc_records
+  add constraint dcc_payload_must_be_object
+  check (jsonb_typeof(payload) = 'object');
+alter table public.dcc_records
+  drop constraint if exists dcc_doc_number_required;
+alter table public.dcc_records
+  add constraint dcc_doc_number_required
+  check (kind <> 'doc' or coalesce(length(btrim(payload->>'docNo')), 0) > 0);
+create unique index if not exists dcc_unique_document_number
+  on public.dcc_records (lower(btrim(payload->>'docNo'))) where kind = 'doc';
+
 create index if not exists dcc_records_kind_idx on public.dcc_records(kind);
 create index if not exists dcc_records_updated_idx on public.dcc_records(updated_at desc);
 
@@ -163,3 +178,24 @@ end $$;
 -- insert into public.dcc_members (user_id,display_name) values
 -- ('FIRST_AUTH_USER_UUID','Account One'),
 -- ('SECOND_AUTH_USER_UUID','Account Two');
+
+-- Private Realtime Presence channel security.
+-- See Supabase Realtime Authorization docs. Only the two allowlisted
+-- authenticated members may publish or see presence on this topic.
+drop policy if exists "DCC team presence read" on realtime.messages;
+create policy "DCC team presence read"
+on realtime.messages for select to authenticated
+using (
+  (select realtime.topic()) = 'dcc-team-presence'
+  and realtime.messages.extension = 'presence'
+  and (select public.dcc_is_member())
+);
+
+drop policy if exists "DCC team presence write" on realtime.messages;
+create policy "DCC team presence write"
+on realtime.messages for insert to authenticated
+with check (
+  (select realtime.topic()) = 'dcc-team-presence'
+  and realtime.messages.extension = 'presence'
+  and (select public.dcc_is_member())
+);
