@@ -32,12 +32,15 @@ async function load(){
  rows=new Map(data.map(r=>[r.id,r]));
  emit();status("ready");
 }
-function scheduleLoad(){
+// Re-fetch authoritative rows after each database change, rather than trusting client-supplied content.\nfunction scheduleLoad(){
  if(refreshTimer)clearTimeout(refreshTimer);
  refreshTimer=setTimeout(()=>{refreshTimer=null;load()},180);
 }
 function observe(){
- channel=client.channel("dcc-team-presence", {config:{presence:{key:user.id}}});
+ // Private channel: only approved members can read/publish Presence.
+ // Configure realtime.messages policies in supabase/schema.sql before enabling.
+ client.realtime.setAuth();
+ channel=client.channel("dcc-team-presence", {config:{private:true,presence:{key:user.id}}});
  channel.on("presence",{event:"sync"},()=>{
    const state=channel.presenceState();
    online=Object.values(state).flat().map(p=>({user_id:p.user_id,name:getName(p.user_id),editing:p.editing||null})).filter((p,i,a)=>a.findIndex(x=>x.user_id===p.user_id)===i);
