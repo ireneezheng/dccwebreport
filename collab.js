@@ -11,10 +11,10 @@ let client=null, channel=null, members=[], rows=new Map(), user=null, ready=fals
 const getName=id=>{const m=members.find(m=>m.user_id===id);return m?.username||m?.display_name||(id?String(id).slice(0,8):"Unknown")};
 function emit(){
  if(!ready)return;
- const out={documents:[],activities:[],improvements:[]};
+ const out={documents:[],activities:[]};
  for(const r of rows.values()){
    const record={...r.payload,id:r.id,_meta:{version:r.version,created_by:r.created_by,updated_by:r.updated_by,created_at:r.created_at,updated_at:r.updated_at,creator_name:getName(r.created_by),editor_name:getName(r.updated_by)}};
-   out[r.kind==="doc"?"documents":r.kind==="act"?"activities":"improvements"].push(record);
+   out[r.kind==="doc"?"documents":"activities"].push(record);
  }
  watch?.(out);
 }
@@ -151,7 +151,7 @@ async function signOut(){
 function assertReady(){if(!ready||!user)throw Error("Please sign in to the DCC workspace first.")}
 function conflict(){const e=new Error("This entry changed in another account. Your changes were NOT saved. Close and reopen the entry to get the latest version.");e.name="DCCConflictError";throw e;}
 async function save(kind,record,expectedVersion){
- assertReady();if(!["doc","act","imp"].includes(kind))throw Error("Invalid record type");
+ assertReady();if(!["doc","act"].includes(kind))throw Error("Invalid record type");
  const id=record.id||"dcc-"+crypto.randomUUID();
  const payload={...record,id};
  delete payload._meta;
@@ -183,7 +183,7 @@ async function history(id){
 async function importBackup(backup){
  assertReady();
  if(!Array.isArray(backup.documents)||!Array.isArray(backup.activities))throw Error("JSON must include documents and activities arrays");
- const items=[...backup.documents.map(x=>({kind:"doc",record:x})),...backup.activities.map(x=>({kind:"act",record:x})),...(backup.improvements||[]).map(x=>({kind:"imp",record:x}))];
+ const items=[...backup.documents.map(x=>({kind:"doc",record:x})),...backup.activities.map(x=>({kind:"act",record:x}))];
  if(items.length>1000)throw Error("Import at most 1,000 items at a time.");
  let saved=0,skipped=0,errors=[];
  for(const {kind,record} of items){
