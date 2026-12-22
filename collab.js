@@ -91,11 +91,55 @@ async function start(handlers){
  authSubscription=auth.subscription;
  await connect();
 }
-async function signIn(email,password){
- if(!client)throw Error("Supabase not configured");
- const {error}=await client.auth.signInWithPassword({email:String(email).trim(),password});
+async function signIn(username,password){
+ if(!client || !configured)throw Error("Cloud authentication has not been configured.");
+ const loginUrl=conf.url.replace(/\/$/,"")+"/functions/v1/dcc-username-login";
+ const response=await fetch(loginUrl,{
+   method:"POST",
+   headers:{"Content-Type":"application/json","apikey":conf.publishableKey},
+   body:JSON.stringify({username:String(username||"").trim().toLowerCase(),password})
+ });
+ let payload={};
+ try{payload=await response.json()}catch{throw Error("The login service returned an invalid response.");}
+ if(!response.ok)throw Error(payload.error||"Username or password is incorrect.");
+ if(!payload.access_token||!payload.refresh_token)throw Error("The login service returned an incomplete session.");
+ const {error}=await client.auth.setSession({
+   access_token:payload.access_token,refresh_token:payload.refresh_token
+ });
  if(error)throw error;
  await connect();
+}
+async function finishSetup(username,password){
+ if(!client)throw Error("Supabase is not connected.");
+ const chosen=String(username||"").trim().toLowerCase();
+ if(!/^[a-z][a-z0-9_.-]{2,23}$/.test(chosen))
+   throw Error("Username: 3–24 characters; begin with a letter and use letters, numbers, dots, underscores or dashes.");
+ if(typeof password!=="string"||password.length<12||password.length>128)
+   throw Error("Password must be between 12 and 128 characters.");
+ const {data:auth,error:authError}=await client.auth.getUser();
+ if(authError||!auth.user)throw Error("Your invitation has expired. Open the invitation email again.");
+ const {data:member,error:memberError}=await client.from("dcc_members")
+   .select("user_id").eq("user_id",auth.user.id).maybeSingle();
+ if(memberError||!member)throw Error("This account has not been approved for DCC.");
+ const {error:passwordError}=await client.auth.updateUser({password,data:{dcc_password_configured:true}});
+ if(passwordError)throw passwordError;
+ const {error:nameError}=await client.rpc("dcc_choose_username",{chosen_username:chosen});
+ if(nameError)throw Error(nameError.code==="23505"?"That username is already taken. Choose another.":nameError.message);
+ await connect();
+}
+async function updateUsername(username){
+ assertReady();
+ const chosen=String(username||"").trim().toLowerCase();
+ const {error}=await client.rpc("dcc_choose_username",{chosen_username:chosen});
+ if(error)throw Error(error.code==="23505"?"That username is already taken.":error.message);
+ await connect();
+}
+async function updatePassword(password){
+ assertReady();
+ if(typeof password!=="string"||password.length<12||password.length>128)
+   throw Error("Password must be between 12 and 128 characters.");
+ const {error}=await client.auth.updateUser({password,data:{dcc_password_configured:true}});
+ if(error)throw error;
 }
 async function signOut(){
  connectionSerial++;
@@ -155,5 +199,5 @@ function setEditing(id){
  editedId=id||null;
  if(channel&&user)channel.track({user_id:user.id,editing:editedId,at:new Date().toISOString()}).catch(()=>{});
 }
-window.DCCCloud={configured,start,signIn,signOut,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user};
+window.DCCCloud={configured,start,signIn,signOut,finishSetup,updateUsername,updatePassword,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user};
 })();
