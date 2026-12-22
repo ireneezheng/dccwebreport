@@ -1,78 +1,75 @@
-# DCC Workspace — two-account collaboration (development)
+# DCC Workspace — Private Two-Account Login (Development)
 
-This is the **`account` development branch**, based on DCC Workspace. **`main` and its existing GitHub Pages website are unchanged**. Do not merge this branch until the two-account workflow has been tested.
+**Branch:** `account` (no changes to `main`).
 
-## What is implemented on this branch
+The `account` branch adds invite-only username/password login, sign out, first-time account setup and shared DCC records. It does not publish a second website automatically. The current GitHub Pages website still serves `main`.
 
-- Two invited accounts with **identical permissions** to create, edit and delete DCC documents and work activities.
-- Secure email-and-password login through **Supabase Auth** (no public sign-up form).
-- Shared PostgreSQL database instead of each browser's `localStorage`.
-- Near-real-time sync of saved records to both browsers, plus an online presence indicator.
-- Shows **Created by**, **Last edited by**, and timestamps on records.
-- Automatic server-side audit log of INSERT, UPDATE and DELETE actions, including who performed them and what changed.
-- Conflict detection through record versions: a stale edit **fails instead of silently overwriting** the newer saved version.
-- Existing overview, document register, activity log, report periods, Excel and PowerPoint exports.
-- Manual JSON backup and **explicit import** of the previous single-user records.
+## User experience
 
-**Collaboration level:** Both can work simultaneously on different records. When editing the *same* record, both can open it, but the first successful save wins; the second receives a conflict warning and must reopen to review changes. This is **not Google Docs character-by-character co-editing**, typing indicators, or merged text cursor positions.
+- **Login:** choose a username and password on the login page. The username is case-insensitive.
+- **First invitation:** an administrator invites a specific email address, and inserts that Supabase Auth user into the 2-member DCC allowlist. The user opens the email invitation in the account-branch preview, then **chooses a unique username and a password**. No public registration is offered.
+- **Signed in:** access Document Register, Activity Log, Overview and Reports with the same rights as the other member.
+- **My account:** change the username or password.
+- **Sign out:** end the authentication session and immediately hide all shared data.
+- **Attribution:** every created/modified document or activity records the actual signed-in member in a database audit log. Both members can see who made each edit.
+- **Realtime:** work done by either member syncs to the other after Save. Conflicting edits are rejected rather than silently overwriting a newer version.
 
-## Setup — required before the two accounts can log in
+**Important:** A static login form by itself is not a security boundary. This implementation uses Supabase Auth, RLS and server-side membership validation. It does not store plain-text passwords, password hashes, or an administrator secret in the public website.
 
-You need a Supabase project. There are **no hard-coded usernames, passwords or private credentials** in this repository.
+## Activate the backend before testing real sign-ins
 
-1. Create a project at [Supabase](https://supabase.com/dashboard).
-2. In **SQL Editor**, run all of [`supabase/schema.sql`](./supabase/schema.sql). This creates the DCC database, RLS membership rules, edit audit, optimistic version control, document-number uniqueness, and Realtime policies.
-3. In **Authentication → Providers / Sign In / Settings**, turn off general new-user signups. The only users should be administrator-created or invited. Use a secure email-and-password flow; set the site URL/redirect URLs if you invite users by email.
-4. Under **Authentication → Users**, create/invite **exactly two** users. Give them separate email addresses and passwords. Confirm their email addresses according to your Supabase Auth configuration.
-5. Copy each person's **Auth user UUID** (not their email address). In **SQL Editor**, execute:
+The following actions have **not** been performed: creating a Supabase project, provisioning accounts, entering credentials, running SQL or deploying the Edge Function. Connecting these is necessary before the login will work. Use the connected Supabase app in ChatGPT to manage your project directly, or follow these steps manually.
+
+1. Create a [Supabase project](https://supabase.com/dashboard) dedicated to DCC Workspace. Keep it in an appropriate region for your organization's requirements.
+2. In Supabase **SQL Editor**, run [`supabase/schema.sql`](./supabase/schema.sql) and then [`supabase/username-auth.sql`](./supabase/username-auth.sql), **in that order**. They create the member limit (two members maximum), protected record storage, server audit trail, unique usernames, and login attempt throttling.
+3. In **Authentication → Settings**, **disable general signups**. Only a Supabase administrator may invite users. Configure a suitable email provider for invitations, and add the account-branch preview URL to **Authentication → URL Configuration → Redirect URLs**.
+4. In **Authentication → Users**, invite the two approved people's email addresses. Copy their Supabase Auth UUIDs. Add only those two IDs to the team:
    ```sql
    insert into public.dcc_members (user_id, display_name)
    values
-     ('UUID_OF_FIRST_AUTH_USER', 'Account 1 Name'),
-     ('UUID_OF_SECOND_AUTH_USER', 'Account 2 Name');
+      ('USER_UUID_1', 'Account 1'),
+      ('USER_UUID_2', 'Account 2');
    ```
-   The first two members have identical DCC access. The database rejects a third member unless someone is removed first.
-6. In **Project Settings → API / Connect**, copy the **Project URL** and **publishable/anon public key** into [`config.js`](./config.js). The URL must be a normal `https://...supabase.co` project URL. Do **not** use a `service_role` or secret API key, and never commit passwords or other private data.
-7. Test the `account` branch on **localhost** with a static server:
-   ```bash
+   Use valid UUIDs, not email addresses. The SQL schema prevents a third team member.
+5. Deploy [`supabase/functions/dcc-username-login/index.ts`](./supabase/functions/dcc-username-login/index.ts) as the Supabase Edge Function **`dcc-username-login`**, allowing unauthenticated requests to **only that login function** (`verify_jwt = false` in [`supabase/config.toml`](./supabase/config.toml)). Its server code checks username, member allowlist, password and rate limits before returning a session.
+6. Configure the Edge Function's `ALLOWED_ORIGINS` to contain your preview site's **origin** (e.g. `http://localhost:8000`). If you use `DCC_LOGIN_PEPPER`, store it as a Supabase Edge Function secret. Keep `SUPABASE_SERVICE_ROLE_KEY` on the server **only** and never paste it into frontend source.
+7. Fill in [`config.js`](./config.js) using only the project's **public Supabase URL** and **publishable/anon key**. **Never** enter the service-role key, password or private secret in `config.js`.
+8. Preview the branch separately, without touching `main`:
+   ```sh
    git clone https://github.com/ireneezheng/dccwebreport.git
    cd dccwebreport
-   git checkout account
+   git switch account
    python3 -m http.server 8000
    ```
-   Then open `http://localhost:8000/` in two different browsers or private browsing profiles.
-8. Log in separately as Account 1 and Account 2, create one DCC record, then edit it from the other account. Verify the author and latest editor names, update propagation, and conflict message. Review **History** to see changes. Repeat for Activity Log.
+   Open `http://localhost:8000/` in a browser. A local static server is enough for the frontend; Supabase provides the backend.
+9. Send/accept invitation links so they open the preview origin. A signed-in invited member **without a username** receives a first-time setup screen, chooses their own username and **a password of at least 12 characters**, then gains access to the dashboard. Repeat for the second member.
+10. Test both accounts in separate browser profiles: login, add document, edit from other member, see author, history and synchronized changes, handle a simultaneous update conflict, change password and sign out. Also verify a non-member cannot access tables, and the general signup endpoint is disabled.
 
-**Heads-up about GitHub Pages:** The existing public URL `https://ireneezheng.github.io/dccwebreport/` still serves **`main`**. Simply pushing changes to the `account` branch does not deploy them to that URL. Use local preview or a separate branch preview service until you approve deployment.
+If invitations redirect to the wrong URL, update the Supabase **Site URL/Redirect URLs** and send new invites. Invited email addresses are for secure account provisioning only; users sign in to this web app with their **username and password**.
 
-## Data model and permissions
+## Protection notes
 
-- `public.dcc_members`: two-account allowlist, readable by members; only backend/SQL admin can change membership.
-- `public.dcc_records`: document and activity metadata with version number, UUID actor attribution, and creation/modification timestamps; each signed-in member has equal access.
-- `public.dcc_audit`: database-generated, read-only change log. Only admins can modify logs through privileged DB access.
-- Realtime: Postgres changes for authenticated records; an authenticated **private Presence** channel restricted to DCC members.
-- Enforced by database **Row Level Security** and triggers, not merely hidden UI buttons.
+- The repository and JavaScript source are public, but protected DCC data resides in Supabase; RLS denies unauthenticated and unapproved identities.
+- **Two invited identities only**, with equal access. A user can choose the username for their *approved* identity, not create an unapproved identity.
+- Username aliases are stored in the database. The login Edge Function translates an approved username to its associated Auth identity **on the server**, and never returns that user's email address to the visitor.
+- The frontend never writes `created_by` or `updated_by` as trusted user input. A database trigger stamps the authenticated user UUID and retains change history.
+- Same-record simultaneous editing is **version-checked save**, not Google Docs character-by-character concurrent typing.
+- Records previously stored in the original `main` browser localStorage aren't automatically transferred. Import is manual and attributed to the importing account.
+- Public hosting is appropriate for this app's shell, but **do not store confidential document contents or attachments** here without the organization's explicit security review.
+- Email delivery, secure account recovery, database backups and production security testing still need to be configured.
 
-The code intentionally stores no document attachments, full file contents, passwords or signing credentials. GitHub Pages is public; private documents should be kept in your organization's approved storage.
+## Development files
 
-## Conflict and data migration rules
+- `index.html`, `styles.css`: frontend shell and styling
+- `account-app.js`: login, onboarding, sign out, account settings and shared dashboard UI
+- `collab.js`: Supabase Auth, database CRUD, Realtime and version checks
+- `config.js`: public project settings only; currently placeholders
+- `supabase/schema.sql`: database tables, RLS, history, 2-member limit
+- `supabase/username-auth.sql`: chosen username and rate-limiting logic
+- `supabase/functions/dcc-username-login/index.ts`: secure username/password login endpoint
+- `supabase/config.toml`: login function deployment setting
+- `exports.js`: yearly Excel and reporting PowerPoint output
 
-- Record updates/deletes require the version the editor originally opened. A newer saved version blocks stale actions.
-- Do not overwrite a changed form with a live update; unsaved text remains until the user chooses to close it.
-- JSON imports are **opt-in**, not automatic, and skip identical record IDs. Back up the shared database before large imports.
-- The name of the importer becomes the **Created by** value for imported historical records. This does not reconstruct previous offline editors.
-- Browser cache or lost internet access can delay realtime notifications. Always wait for the **saved successfully** confirmation before assuming an edit is committed.
-- The public `config.js` file contains only a project URL and publishable key; **never** put a private secret in frontend files.
+## Status and limitations
 
-## Files
-
-- `index.html` and `styles.css` — shared account UI.
-- `account-app.js` — shared dashboard, forms, author labels, conflict UX and reporting views.
-- `collab.js` — authentication, cloud CRUD, Realtime and audit client.
-- `config.js` — empty public Supabase setup fields.
-- `supabase/schema.sql` — database schema and security policies.
-- `exports.js` — reporting formats.
-
-## Status
-
-Code scaffolded in `account` only. JavaScript syntax, unconfigured state, login render, and mocked data save/update/conflict paths have been verified. **Full end-to-end login, realtime operation and production database security cannot be verified until a Supabase project is connected and two users are provisioned.** Do not treat this as a production-ready document control system before testing access control and backup/restore.
+The branch contains the implementation and documentation, but cannot be fully activated or verified with real usernames and passwords until a Supabase project is connected, the database scripts are run, the login function is deployed and the two users are invited. **`main` is unchanged.**
