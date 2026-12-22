@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f7f9fd">
+<title>DCC Workspace · Document control & activity</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site-head">
+  <div class="shell topbar">
+    <a class="brand" href="#overview" aria-label="DCC Workspace overview"><span class="brand-mark"><svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="11" fill="#315DDF"/><rect x="10" y="7" width="15" height="20" rx="2.5" fill="white"/><path d="M14 13h7M14 18h7M14 23h5" stroke="#315DDF" stroke-width="2" stroke-linecap="round"/><path d="M23 25l3 3 5-6" stroke="#94EECA" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>DCC<span class="brand-light">Workspace</span></span></a>
+    <nav aria-label="Primary navigation" id="nav">
+      <button data-page="overview" class="active">Overview</button>
+      <button data-page="documents">Document Register</button>
+      <button data-page="activities">Activity Log</button>
+      <button data-page="reports">Reports</button>
+    </nav>
+    <div class="head-actions"><button class="btn btn-soft" id="data-menu">Data & Backup</button><div class="avatar" title="Personal workspace">DCC</div></div>
+  </div>
+</header>
+<main class="shell main">
+  <section class="page-heading">
+    <div><div class="eyebrow"><span class="live-dot"></span> DOCUMENT CONTROL & REPORTING</div><h1 id="page-title">Workspace overview</h1><p id="page-subtitle">Your documents, follow-ups, and work activity in one place.</p></div>
+    <div class="heading-actions" id="heading-actions"></div>
+  </section>
+  <section class="periodbar" id="periodbar">
+    <div class="period-control"><button id="period-prev" aria-label="Previous period">‹</button><span id="period-label">Current period</span><button id="period-next" aria-label="Next period">›</button></div>
+    <div class="period-switch" role="group" aria-label="Reporting frequency"><button data-mode="weekly">Weekly</button><button data-mode="monthly">Monthly</button><button data-mode="yearly">Yearly</button></div>
+  </section>
+  <div id="app" aria-live="polite"></div>
+  <footer><span>DCC Workspace <span class="tiny-sep">•</span> Single-user local workspace</span><span>Entries are saved in this browser. Back up regularly.</span></footer>
+</main>
+<dialog id="dialog" aria-labelledby="modal-title"><div id="dialog-inner"></div></dialog>
+<input type="file" id="backup-input" accept=".json,application/json" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="vendor/pptxgen.bundle.js"></script>
+<script src="exports.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
