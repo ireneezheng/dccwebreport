@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f7f9fd">
-<title>DCC Workspace · Document control & activity</title>
+<title>DCC Workspace · Shared document control</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -30,14 +30,17 @@
     <div class="period-switch" role="group" aria-label="Reporting frequency"><button data-mode="weekly">Weekly</button><button data-mode="monthly">Monthly</button><button data-mode="yearly">Yearly</button></div>
   </section>
   <div id="app" aria-live="polite"></div>
-  <footer><span>DCC Workspace <span class="tiny-sep">•</span> Single-user local workspace</span><span>Entries are saved in this browser. Back up regularly.</span></footer>
+  <footer><span>DCC Workspace <span class="tiny-sep">•</span> Two-account shared workspace</span><span>Updates sync after Save · Authenticated cloud storage</span></footer>
 </main>
 <dialog id="dialog" aria-labelledby="modal-title"><div id="dialog-inner"></div></dialog>
 <input type="file" id="backup-input" accept=".json,application/json" hidden>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="collab.js"></script>
 <script src="exports.js"></script>
-<script src="app.js"></script>
+<script src="account-app.js"></script>
 </body>
 </html>
