@@ -14,9 +14,7 @@ const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ||
 const serviceClient = createClient(url, service, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
-const anonymousClient = createClient(url, anon, {
-  auth: { persistSession: false, autoRefreshToken: false }
-});
+// Authentication clients are created per request to prevent session crossover.
 
 function cors(origin: string | null): Record<string,string> {
   return {
@@ -90,7 +88,12 @@ Deno.serve(async request => {
     if (userError || !authUser?.user?.email) {
       return json({ error: "Invalid username or password" }, 401, origin);
     }
-    const { data: signed, error: authError } = await anonymousClient.auth.signInWithPassword({
+    // Isolate every login attempt: GoTrue clients hold mutable session state.
+    const perRequestClient = createClient(url, anon, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { "X-Client-Info": "dcc-username-login" } }
+    });
+    const { data: signed, error: authError } = await perRequestClient.auth.signInWithPassword({
       email: authUser.user.email, password
     });
     if (authError || !signed?.session || signed.user?.id !== member.user_id) {
