@@ -1,0 +1,4 @@
+# Allow signed-out users to submit credentials to this function.
+# The function itself performs strict username/password and membership validation.
+[functions.dcc-username-login]
+verify_jwt = false
