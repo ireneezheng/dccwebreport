@@ -77,26 +77,34 @@ function header(){
  $all("[data-mode]").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.mode===mode)});
  $("#period-prev").disabled=$("#period-next").disabled=!isReady;
  const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports"};
- $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
+ $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="onboarding"?"Create your DCC account":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
  $("#page-subtitle").textContent=isReady?"Shared documents and work activity · real-time team workspace":"Two invited accounts · equal access · shared secure records";
  const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
  $("#periodbar").style.display=isReady?"":"none";
  $("#data-menu").disabled=!isReady;$("#data-menu").textContent="Data & Backup";
  $(".avatar").textContent=isReady?(activeName||"DCC").split(/\s+/).map(a=>a[0]).slice(0,2).join("").toUpperCase():"DCC";
  const root=$(".head-actions");let bar=$("#dcc-account-menu");if(!bar){bar=document.createElement("div");bar.id="dcc-account-menu";bar.className="member-header";root.insertBefore(bar,$(".avatar"))}
- bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("sign-out","Sign out"):"";
+ bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("account-settings","My account")+act("sign-out","Sign out"):state==="onboarding"?act("sign-out","Sign out"):"";
  $("#heading-actions").innerHTML=!isReady?"":page==="documents"?act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary"):page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
 }
 function setupScreen(){
- return'<section class="panel setup-panel"><h2>Connect DCC to Supabase</h2><p>The two-person shared workspace needs a secure cloud database. It is not connected yet; no local data will be silently uploaded.</p><div class="notice"><b>Setup required:</b> Create a Supabase project, run <code>supabase/schema.sql</code>, create two Auth users, add their user IDs to <code>dcc_members</code>, and fill in <code>config.js</code> with your public project URL and publishable key.</div><p>Do not put passwords, service-role keys, or confidential records in GitHub. The ordinary public GitHub Pages deployment still points to <b>main</b>.</p><p><a href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">Supabase dashboard</a> · <a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch</a></p></section>';
+ return'<section class="panel setup-panel"><h2>Secure account setup required</h2><p>The two-person shared workspace has not been connected to a database yet. Login is disabled until the invited accounts and server-side access rules are configured.</p><div class="notice"><b>Administrator setup:</b> Create a Supabase project; run <code>supabase/schema.sql</code> and <code>supabase/username-auth.sql</code>; deploy <code>dcc-username-login</code>; invite two users and allowlist their UUIDs; then set <code>config.js</code> to the project URL and publishable key.</div><p>No passwords or private keys should be committed to GitHub. <b>Main</b> remains unchanged.</p><p><a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch setup guide</a></p></section>';
 }
 function loginScreen(){
- return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Sign in to your workspace</h2><p>Only the two invited DCC accounts can access the shared documents.</p><form id="login-form"><label>Email<input name="email" type="email" autocomplete="username" required placeholder="name@company.com"></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button type="submit" class="primary" id="login-button">Sign in</button></form><p class="small">No public registration. Accounts are created by the project administrator.</p></section>';
+ return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Welcome back</h2><p>Sign in with your chosen username and password. Only invited DCC team members can access the workspace.</p><form id="login-form"><label>Username<input name="username" autocomplete="username" spellcheck="false" autocapitalize="none" maxlength="24" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" required placeholder="Your username"></label><label>Password<input name="password" type="password" autocomplete="current-password" required minlength="8"></label><button type="submit" class="primary" id="login-button">Sign in</button></form><p class="small">New here? Request an invitation from the DCC administrator. Public registration is disabled.</p></section>';
 }
-function deniedScreen(){return'<section class="panel auth-panel"><h2>Your account is not in the DCC team</h2><p>'+esc(message||"Only the two invited accounts have access.")+'</p>'+act("sign-out","Sign out")+"</section>"}
+function onboardingScreen(){
+ return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Set up your account</h2><p>Your invitation has been verified. Choose the username and password you will use to enter DCC Workspace.</p><div class="notice">Only invited team members can create a profile. Your username will also appear beside the records you create or edit.</div><form id="onboarding-form"><label>Choose a username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="24" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" placeholder="e.g. dcc_irene"></label><p class="small">3–24 characters, starting with a letter. Letters, numbers, dots, underscores and hyphens allowed.</p><label>Create password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label><label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label><button type="submit" class="primary">Activate my account</button><p id="auth-form-error" class="error-text" role="alert"></p></form>'+act("sign-out","Sign out")+'</section>';
+}
+function deniedScreen(){
+ return'<section class="panel auth-panel"><h2>Access denied</h2><p>'+esc(message||"This account is not among the two approved DCC users.")+'</p>'+act("sign-out","Sign out")+"</section>";
+}
+function accountSettings(){
+ openModal("My account · "+esc(activeName),'<p>Your credentials are protected by Supabase Authentication. Changes to the username will update its display in the DCC workspace.</p><form id="username-form"><label>New username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="username" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" minlength="3" maxlength="24" required value="'+esc(activeName)+'"></label><button type="submit" class="primary">Update username</button></form><hr><form id="password-form"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="128" required></label><button type="submit">Change password</button></form><p class="small">For additional security, sign out when finished on a shared computer.</p><p id="account-form-error" class="error-text" role="alert"></p>');
+}
 function render(){
  header();
- $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
+ $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="onboarding"?onboardingScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
 }
 function openModal(title,content){$("#dialog-inner").innerHTML='<div class="between"><h2 id="modal-title">'+title+"</h2>"+act("close","✕")+"</div>"+content;dlg.showModal()}
 function closeModal(){cloud.setEditing(null);editing=null;pendingSave=false;dlg.close()}
@@ -191,6 +199,7 @@ async function importJson(file){
 document.addEventListener("click",async ev=>{
  const b=ev.target.closest("[data-action]");if(!b)return;const cmd=b.dataset.action;
  if(cmd==="close"){closeModal();return}
+ if(cmd==="account-settings"){accountSettings();return}
  if(cmd==="new-doc"){docEditor();return}if(cmd==="new-act"){actEditor();return}
  if(cmd.startsWith("edit-doc:")){docEditor(cmd.slice(9));return}
  if(cmd.startsWith("edit-act:")){actEditor(cmd.slice(9));return}
@@ -208,9 +217,35 @@ document.addEventListener("click",async ev=>{
 document.addEventListener("submit",async ev=>{
  if(ev.target.id==="edit-form"){await saveEditor(ev);return}
  if(ev.target.id==="login-form"){
-   ev.preventDefault();const form=ev.target,values=new FormData(form),btn=form.querySelector("button");btn.disabled=true;btn.textContent="Signing in…";
-   try{await cloud.signIn(values.get("email"),values.get("password"))}
-   catch(err){notice(err.message||"Sign in failed","error");btn.disabled=false;btn.textContent="Sign in"}return
+   ev.preventDefault();const form=ev.target,values=new FormData(form),btn=form.querySelector("button");
+   btn.disabled=true;btn.textContent="Signing in…";
+   try{await cloud.signIn(values.get("username"),values.get("password"))}
+   catch(err){notice(err.message||"Sign in failed","error");btn.disabled=false;btn.textContent="Sign in"}
+   return
+ }
+ if(ev.target.id==="onboarding-form"){
+   ev.preventDefault();const form=ev.target,values=new FormData(form),btn=form.querySelector("button");
+   const msg=$("#auth-form-error");msg.textContent="";
+   if(values.get("password")!==values.get("confirm")){msg.textContent="Passwords do not match.";return}
+   btn.disabled=true;btn.textContent="Activating…";
+   try{await cloud.finishSetup(values.get("username"),values.get("password"));notice("Account activated. Welcome!","success")}
+   catch(err){msg.textContent=err.message||String(err);btn.disabled=false;btn.textContent="Activate my account"}
+   return
+ }
+ if(ev.target.id==="username-form"){
+   ev.preventDefault();const form=ev.target,btn=form.querySelector("button");btn.disabled=true;
+   try{await cloud.updateUsername(new FormData(form).get("username"));closeModal();notice("Username updated successfully","success")}
+   catch(err){const msg=$("#account-form-error");if(msg)msg.textContent=err.message||String(err)}
+   finally{btn.disabled=false}return
+ }
+ if(ev.target.id==="password-form"){
+   ev.preventDefault();const form=ev.target,values=new FormData(form),btn=form.querySelector("button");
+   const msg=$("#account-form-error");if(msg)msg.textContent="";
+   if(values.get("password")!==values.get("confirm")){if(msg)msg.textContent="Passwords do not match.";return}
+   btn.disabled=true;
+   try{await cloud.updatePassword(values.get("password"));closeModal();notice("Password updated successfully","success")}
+   catch(err){if(msg)msg.textContent=err.message||String(err)}
+   finally{btn.disabled=false}return
  }
 });
 document.addEventListener("input",ev=>{
