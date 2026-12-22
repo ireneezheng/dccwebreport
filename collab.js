@@ -150,5 +150,5 @@ function setEditing(id){
  editedId=id||null;
  if(channel&&user)channel.track({user_id:user.id,editing:editedId,at:new Date().toISOString()}).catch(()=>{});
 }
-window.DCCCloud={configured,start,signIn,signOut,save,remove,history,importBackup,setEditing,refresh:load,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user};
+window.DCCCloud={configured,start,signIn,signOut,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user};
 })();
