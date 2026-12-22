@@ -8,7 +8,7 @@ const configured=Boolean(
   typeof conf.publishableKey==="string" && conf.publishableKey.length>20
 );
 let client=null, channel=null, members=[], rows=new Map(), user=null, ready=false, online=[], watch=null, notice=null, presenceCallback=null, authSubscription=null, refreshTimer=null, connectionSerial=0, editedId=null;
-const getName=id=>members.find(m=>m.user_id===id)?.display_name|| (id?String(id).slice(0,8):"Unknown");
+const getName=id=>{const m=members.find(m=>m.user_id===id);return m?.username||m?.display_name||(id?String(id).slice(0,8):"Unknown")};
 function emit(){
  if(!ready)return;
  const out={documents:[],activities:[]};
@@ -59,7 +59,7 @@ async function connect(){
    const auth=await client.auth.getUser();
    if(auth.error||!auth.data.user){clearLive();status("signed_out");return;}
    const person=auth.data.user;
-   result=await client.from("dcc_members").select("user_id,display_name").order("added_at");
+   result=await client.from("dcc_members").select("user_id,display_name,username").order("added_at");
    if(token!==connectionSerial)return;
    if(result.error)throw result.error;
    if(!result.data.some(m=>m.user_id===person.id)){
@@ -67,7 +67,12 @@ async function connect(){
      return;
    }
    if(channel)client.removeChannel(channel).catch(()=>{});
-   user=person;members=result.data;ready=true;status("loading");
+   user=person;members=result.data;
+   const profile=members.find(m=>m.user_id===person.id);
+   if(!profile?.username || !person.user_metadata?.dcc_password_configured){
+     ready=false;status("onboarding");return;
+   }
+   ready=true;status("loading");
    await load();
    if(token!==connectionSerial)return;
    await observe();
