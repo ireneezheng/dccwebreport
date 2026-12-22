@@ -199,7 +199,7 @@ document.addEventListener("click",async ev=>{
  if(cmd==="backup"){backup();return}if(cmd==="import"){$("#backup-input").click();return}
  if(cmd==="csv-docs"){csvDocs();return}if(cmd==="csv-activities"){csvActivities();return}
  if(cmd==="sign-out"){try{await cloud.signOut();closeModal()}catch(err){notice(err.message,"error")}return}
- if(cmd==="retry"){try{await cloud.refresh()}catch(err){notice(err.message,"error")}return}
+ if(cmd==="retry"){try{await cloud.reconnect()}catch(err){notice(err.message,"error")}return}
  if(cmd==="excel"||cmd==="ppt"){
    try{if(!window.DCCExports)throw Error("Export module unavailable");await window.DCCExports[cmd](data,range(),mode)}
    catch(err){notice("Export failed: "+err.message,"error")}return
