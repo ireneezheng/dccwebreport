@@ -69,7 +69,7 @@ async function connect(){
    if(channel)client.removeChannel(channel).catch(()=>{});
    user=person;members=result.data;
    const profile=members.find(m=>m.user_id===person.id);
-   if(!profile?.username || !person.user_metadata?.dcc_password_configured){
+   if(!profile?.username){
      ready=false;status("onboarding");return;
    }
    ready=true;status("loading");
@@ -121,7 +121,7 @@ async function finishSetup(username,password){
  const {data:member,error:memberError}=await client.from("dcc_members")
    .select("user_id").eq("user_id",auth.user.id).maybeSingle();
  if(memberError||!member)throw Error("This account has not been approved for DCC.");
- const {error:passwordError}=await client.auth.updateUser({password,data:{dcc_password_configured:true}});
+ const {error:passwordError}=await client.auth.updateUser({password});
  if(passwordError)throw passwordError;
  const {error:nameError}=await client.rpc("dcc_choose_username",{chosen_username:chosen});
  if(nameError)throw Error(nameError.code==="23505"?"That username is already taken. Choose another.":nameError.message);
@@ -138,7 +138,7 @@ async function updatePassword(password){
  assertReady();
  if(typeof password!=="string"||password.length<12||password.length>128)
    throw Error("Password must be between 12 and 128 characters.");
- const {error}=await client.auth.updateUser({password,data:{dcc_password_configured:true}});
+ const {error}=await client.auth.updateUser({password});
  if(error)throw error;
 }
 async function signOut(){
