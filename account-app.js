@@ -1,0 +1,233 @@
+/* DCC Workspace — two-author collaboration UI (account branch only).
+ * Authenticated shared data is the only live data source.
+ * Local backups are imported explicitly; not automatically uploaded.
+ */
+(()=>{"use strict";
+const cloud=window.DCCCloud, $=s=>document.querySelector(s), $all=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Jakarta"});
+const fmt=v=>v?String(v).slice(0,10).split("-").reverse().join("-"):"—";
+const iso=v=>{if(!v||!String(v).trim())return"";if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;const m=String(v).trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);if(!m)return null;const s=m[3]+"-"+m[2]+"-"+m[1];return !Number.isNaN(Date.parse(s))&&new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s?s:null};
+const shift=(s,n)=>new Date(Date.parse(s+"T00:00:00Z")+n*864e5).toISOString().slice(0,10);
+const sunday=s=>shift(s,-new Date(s+"T00:00:00Z").getUTCDay());
+const num=v=>Number(v||0).toLocaleString("en-US"), act=(id,label,cls="")=>'<button type="button" class="'+cls+'" data-action="'+esc(id)+'">'+label+"</button>";
+const docStatuses=["Draft","Under Review","Pending Approval","Approved","Distributed","Returned","Archived","Superseded"];
+const docTypes=["SOP / Procedure","Policy / Manual","Drawing","Technical Document","Report","Letter / Correspondence","Form / Template","Contract / Agreement","Other"];
+const actTypes=["Document Registration","Document Review","Approval Follow-up","Document Distribution","Document Revision","Correspondence","Document Archiving","Document Retrieval","Other"];
+const done=new Set(["Approved","Distributed","Archived","Superseded"]);
+const option=(items,selected)=>items.map(t=>'<option value="'+esc(t)+'" '+(t===selected?"selected":"")+">"+esc(t)+"</option>").join("");
+const pill=(s)=>'<span class="pill '+(done.has(s)||s==="Done"?"done":s==="Returned"?"bad":"warn")+'">'+esc(s)+"</span>";
+const prettyTime=s=>s?new Date(s).toLocaleString("en-GB",{timeZone:"Asia/Jakarta",day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}).replace(",",""):"—";
+const dateField=(title,key,value="",required=false)=>'<label>'+title+'<input name="'+key+'" value="'+(value?esc(fmt(value)):"")+'" placeholder="DD-MM-YYYY" inputmode="numeric" maxlength="10" '+(required?"required":"")+'></label>';
+const field=(title,key,value="",type="text",required=false)=>'<label>'+title+'<input name="'+key+'" type="'+type+'" value="'+esc(value)+'" '+(required?"required":"")+'></label>';
+const selectField=(title,key,items,value)=>'<label>'+title+'<select name="'+key+'">'+option(items,value)+"</select></label>";
+let data={documents:[],activities:[]},state="loading",message="",presence=[],activeUser=null,activeName="",page="overview",mode="monthly",anchor=today(),filter="",search="",editing=null,pendingSave=false,onlineState="";
+const dlg=$("#dialog");
+function userLabel(id){return cloud.getName(id)}
+function metadata(record){return record?'<div class="record-byline">Created by <b>'+esc(record._meta?.creator_name||"—")+'</b> · Last edited by <b>'+esc(record._meta?.editor_name||"—")+'</b> · '+esc(prettyTime(record._meta?.updated_at))+'</div>':""}
+function notice(text,type="info"){const t=$("#toast");t.classList.remove("hide");t.textContent=text;t.dataset.type=type;t.style.display="block";clearTimeout(notice.timer);notice.timer=setTimeout(()=>t.style.display="none",6500)}
+function range(){let first,last;if(mode==="weekly"){first=sunday(anchor);last=shift(first,6)}else if(mode==="yearly"){first=anchor.slice(0,4)+"-01-01";last=anchor.slice(0,4)+"-12-31"}else{first=anchor.slice(0,7)+"-01";last=new Date(Date.UTC(+anchor.slice(0,4),+anchor.slice(5,7),0)).toISOString().slice(0,10)}return{start:first,end:last}}
+const inside=(s,r=range())=>Boolean(s&&s>=r.start&&s<=r.end);
+function periods(){
+ const r=range(),out=[];
+ if(mode==="yearly"){
+   for(let m=1;m<=12;m++){const s=r.start.slice(0,4)+"-"+String(m).padStart(2,"0");out.push({label:new Date(s+"-01T00:00:00Z").toLocaleString("en-GB",{month:"short",timeZone:"UTC"}),s:s+"-01",e:s+"-31"})}
+ }else if(mode==="weekly"){
+   for(let i=0;i<7;i++){const s=shift(r.start,i);out.push({label:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][i],s,e:s})}
+ }else{
+   let start=sunday(r.start);for(let i=0;start<=r.end&&i<6;i++,start=shift(start,7)){
+     const end=shift(start,6);out.push({label:"W"+(i+1),s:start<r.start?r.start:start,e:end>r.end?r.end:end});
+   }
+ }
+ return out;
+}
+function move(n){if(mode==="weekly")anchor=shift(anchor,n*7);else{const d=new Date(anchor+"T00:00:00Z");d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n*(mode==="yearly"?12:1));anchor=d.toISOString().slice(0,10)}render()}
+function table(headers,records){return'<div class="tablewrap"><table><thead><tr>'+headers.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead><tbody>"+(records.length?records.map(a=>"<tr>"+a.map(x=>"<td>"+x+"</td>").join("")+"</tr>").join(""):'<tr><td colspan="'+headers.length+'">No records found.</td></tr>')+"</tbody></table></div>"}
+function cards(){const ds=data.documents,open=ds.filter(x=>!done.has(x.status)),over=open.filter(x=>x.due&&x.due<today());return'<div class="grid">'+[["Registered documents",ds.length,"All time"],["Completed documents",ds.filter(x=>done.has(x.status)).length,"Current status"],["Open documents",open.length,"Current status"],["Overdue documents",over.length,"Needs follow-up"]].map(([label,val,sub])=>'<div class="stat"><span class="muted">'+label+'</span><strong>'+num(val)+'</strong><small>'+sub+"</small></div>").join("")+"</div>"}
+function chart(){
+ const a=periods(),counts=a.map(x=>data.activities.filter(y=>y.date>=x.s&&y.date<=x.e).reduce((n,y)=>n+Number(y.quantity||0),0)),max=Math.max(1,...counts);
+ return'<div class="bars">'+a.map((x,i)=>'<div class="barcol"><small>'+num(counts[i])+'</small><div class="bar '+(i===a.length-1?"latest":"")+'" style="height:'+Math.max(3,135*counts[i]/max)+'px"></div><span>'+esc(x.label)+"</span></div>").join("")+"</div>";
+}
+function overview(){
+ const recent=[...data.activities].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,6);
+ const soon=data.documents.filter(d=>d.due&&!done.has(d.status)).sort((a,b)=>a.due.localeCompare(b.due)).slice(0,6);
+ return cards()+'<div class="two"><section class="panel"><h2>Work activity</h2><p>Output quantity, including ongoing work · '+esc(mode)+'</p>'+chart()+'</section><section class="panel"><h2>Document status</h2><div class="legendlist">'+docStatuses.map(s=>'<div><span>'+esc(s)+'</span><b>'+num(data.documents.filter(d=>d.status===s).length)+"</b></div>").join("")+"</div></section></div>"+
+ '<div class="two"><section class="panel"><h2>Upcoming follow-ups</h2>'+table(["Document","Due date","Status","Last edited"],soon.map(d=>[esc(d.title),fmt(d.due),pill(d.status),esc(d._meta?.editor_name||"—")]))+'</section>'+
+ '<section class="panel"><h2>Recent activity</h2>'+table(["Date","Activity","By"],recent.map(x=>[fmt(x.date),esc(x.type),esc(x._meta?.creator_name||"—")]))+"</section></div>";
+}
+function documents(){
+ let a=data.documents.filter(d=>(!filter||d.status===filter||d.direction===filter)&&[d.docNo,d.title,d.owner,d.department,d.category].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.registered||"").localeCompare(a.registered||""));
+ return'<section class="panel"><div class="between"><h2>Document Register</h2><span class="small">'+num(a.length)+' records</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search number, title, PIC..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All statuses / directions</option>'+option([...docStatuses,"Internal","Incoming","Outgoing"],filter)+'</select>'+act("csv-docs","Export CSV")+"</div>"+
+ table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo),'<span class="title">'+esc(d.title)+"</span>",esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
+}
+function activities(){
+ let a=data.activities.filter(d=>inside(d.date)&&(!filter||d.type===filter||d.status===filter)&&[d.type,d.docNo,d.requestor,d.notes].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+ return'<section class="panel"><div class="between"><h2>Activity Log</h2><span class="small">'+num(a.length)+' entries</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search category, document, notes..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All categories / statuses</option>'+option([...actTypes,"Done","Ongoing"],filter)+'</select>'+act("csv-activities","Export CSV")+"</div>"+
+ table(["Date","Category","Document","Quantity","Status","Created by","Last edited by","Actions"],a.map(d=>[fmt(d.date),esc(d.type),esc(d.docNo||"—"),num(d.quantity),pill(d.status),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-act:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
+}
+function reports(){
+ const r=range(),log=data.activities.filter(a=>inside(a.date,r)),registered=data.documents.filter(d=>inside(d.registered,r)),completed=data.documents.filter(d=>inside(d.completed,r)&&done.has(d.status)),total=log.reduce((n,a)=>n+Number(a.quantity||0),0),minutes=log.reduce((n,a)=>n+Number(a.minutes||0),0),ongoing=log.filter(a=>a.status==="Ongoing").length;
+ const stats=[["Documents registered",registered.length],["Documents completed",completed.length],["Activity entries",log.length],["Quantity incl. ongoing",total],["Minutes logged",minutes],["Ongoing entries",ongoing]];
+ return'<div class="grid">'+stats.map(([k,v])=>'<div class="stat"><div class="muted">'+esc(k)+'</div><strong>'+num(v)+"</strong></div>").join("")+'</div><section class="panel"><h2>Activity trend</h2>'+chart()+"</section>"+
+ '<section class="panel"><h2>Breakdown by category</h2>'+table(["Activity category","Entries","Output","Minutes"],[...actTypes.map(type=>{const x=log.filter(a=>a.type===type);return[esc(type),num(x.length),num(x.reduce((n,a)=>n+Number(a.quantity||0),0)),num(x.reduce((n,a)=>n+Number(a.minutes||0),0))]}),["<b>Total</b>","<b>"+num(log.length)+"</b>","<b>"+num(total)+"</b>","<b>"+num(minutes)+"</b>"]])+"</section>";
+}
+function header(){
+ const isReady=state==="ready",person=cloud.getUser(),onlineNames=presence.map(p=>p.name).filter(Boolean);
+ $all("#nav button").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.page===page)});
+ $all("[data-mode]").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.mode===mode)});
+ $("#period-prev").disabled=$("#period-next").disabled=!isReady;
+ const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports"};
+ $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
+ $("#page-subtitle").textContent=isReady?"Shared documents and work activity · real-time team workspace":"Two invited accounts · equal access · shared secure records";
+ const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
+ $("#periodbar").style.display=isReady?"":"none";
+ $("#data-menu").disabled=!isReady;$("#data-menu").textContent="Data & Backup";
+ $(".avatar").textContent=isReady?(activeName||"DCC").split(/\s+/).map(a=>a[0]).slice(0,2).join("").toUpperCase():"DCC";
+ const root=$(".head-actions");let bar=$("#dcc-account-menu");if(!bar){bar=document.createElement("div");bar.id="dcc-account-menu";bar.className="member-header";root.insertBefore(bar,$(".avatar"))}
+ bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("sign-out","Sign out"):"";
+ $("#heading-actions").innerHTML=!isReady?"":page==="documents"?act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary"):page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
+}
+function setupScreen(){
+ return'<section class="panel setup-panel"><h2>Connect DCC to Supabase</h2><p>The two-person shared workspace needs a secure cloud database. It is not connected yet; no local data will be silently uploaded.</p><div class="notice"><b>Setup required:</b> Create a Supabase project, run <code>supabase/schema.sql</code>, create two Auth users, add their user IDs to <code>dcc_members</code>, and fill in <code>config.js</code> with your public project URL and publishable key.</div><p>Do not put passwords, service-role keys, or confidential records in GitHub. The ordinary public GitHub Pages deployment still points to <b>main</b>.</p><p><a href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">Supabase dashboard</a> · <a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch</a></p></section>';
+}
+function loginScreen(){
+ return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Sign in to your workspace</h2><p>Only the two invited DCC accounts can access the shared documents.</p><form id="login-form"><label>Email<input name="email" type="email" autocomplete="username" required placeholder="name@company.com"></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button type="submit" class="primary" id="login-button">Sign in</button></form><p class="small">No public registration. Accounts are created by the project administrator.</p></section>';
+}
+function deniedScreen(){return'<section class="panel auth-panel"><h2>Your account is not in the DCC team</h2><p>'+esc(message||"Only the two invited accounts have access.")+'</p>'+act("sign-out","Sign out")+"</section>"}
+function render(){
+ header();
+ $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
+}
+function openModal(title,content){$("#dialog-inner").innerHTML='<div class="between"><h2 id="modal-title">'+title+"</h2>"+act("close","✕")+"</div>"+content;dlg.showModal()}
+function closeModal(){cloud.setEditing(null);editing=null;pendingSave=false;dlg.close()}
+function docEditor(id){
+ const d=data.documents.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
+ const body=[
+ field("Document Number","docNo",d.docNo||"","text",true),field("Title","title",d.title||"","text",true),
+ selectField("Category","category",docTypes,d.category||docTypes[0]),
+ selectField("Direction","direction",["Internal","Incoming","Outgoing"],d.direction||"Internal"),
+ field("Revision","revision",d.revision||"00"),
+ selectField("Status","status",docStatuses,d.status||"Draft"),
+ field("Owner / PIC","owner",d.owner||""),field("Department","department",d.department||""),
+ field("Approver","approver",d.approver||""),
+ dateField("Registration Date","registered",d.registered||today(),true),
+ dateField("Due Date","due",d.due||""),
+ dateField("Completion Date","completed",d.completed||""),
+ field("Remarks","remarks",d.remarks||"")
+ ];
+ editing={kind:"doc",id:id||null,version:d._meta?.version??null};
+ cloud.setEditing(id||null);
+ openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
+}
+function actEditor(id){
+ const a=data.activities.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
+ const body=[dateField("Work Date","date",a.date||today(),true),selectField("Activity Category","type",actTypes,a.type||actTypes[0]),
+ field("Linked Document Number","docNo",a.docNo||""),field("Quantity","quantity",a.quantity??1,"number",true),
+ field("Duration (minutes)","minutes",a.minutes??0,"number"),
+ selectField("Status","status",["Done","Ongoing"],a.status||"Done"),
+ field("Requestor","requestor",a.requestor||""),field("Notes","notes",a.notes||"")];
+ editing={kind:"act",id:id||null,version:a._meta?.version??null};
+ cloud.setEditing(id||null);
+ openModal(id?"Edit activity":"Add activity",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(a):"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Records sync after Save. Ongoing quantities count towards totals.</p><div class="actions">'+(id?act("delete:act:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save activity</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
+}
+async function saveEditor(ev){
+ ev.preventDefault();if(pendingSave||!editing)return;
+ const form=ev.target,raw=Object.fromEntries(new FormData(form).entries()),kind=editing.kind;
+ for(const k of(kind==="doc"?["registered","due","completed"]:["date"])){const v=iso(raw[k]);if(v===null){$("#edit-error").textContent="Invalid "+k+" date. Please use DD-MM-YYYY.";return}raw[k]=v}
+ if(kind==="doc"){
+   const collision=data.documents.find(d=>String(d.docNo||"").trim().toLowerCase()===String(raw.docNo||"").trim().toLowerCase()&&d.id!==editing.id);
+   if(collision){$("#edit-error").textContent="This document number is already registered.";return}
+ }
+ if(kind==="act"){raw.quantity=Number(raw.quantity);raw.minutes=Number(raw.minutes);if(!Number.isFinite(raw.quantity)||raw.quantity<0||!Number.isFinite(raw.minutes)||raw.minutes<0){$("#edit-error").textContent="Quantity and minutes must be non-negative numbers.";return}}
+ const current=(kind==="doc"?data.documents:data.activities).find(x=>x.id===editing.id)||{};
+ const version=editing.version,record={...current,...raw};
+ if(!editing.id)delete record.id;else record.id=editing.id;
+ if(kind==="doc"){
+   record.history=Array.isArray(current.history)?current.history:[];
+   if(current.status&&current.status!==raw.status)record.history=[...record.history,{date:today(),event:"Status changed: "+current.status+" → "+raw.status}];
+ }
+ pendingSave=true;$("#save-record").disabled=true;$("#save-record").textContent="Saving…";$("#edit-error").textContent="";
+ try{await cloud.save(kind,record,version);closeModal();notice("Saved to shared workspace · "+activeName,"success")}
+ catch(err){$("#edit-error").textContent=String(err.message||err);notice("Save failed; your unsaved edits are still in this form.","error")}
+ finally{pendingSave=false;const b=$("#save-record");if(b){b.disabled=false;b.textContent="Save changes"}}
+}
+async function removeRecord(kind,id){
+ const record=(kind==="doc"?data.documents:data.activities).find(x=>x.id===id);
+ if(!record)return;
+ if(!confirm("Delete this shared "+(kind==="doc"?"document":"activity")+"? Both accounts will lose access to the record (history is retained)."))return;
+ try{await cloud.remove(kind,id,record._meta.version);closeModal();notice("Shared record deleted","success")}
+ catch(err){notice(err.message||String(err),"error");const target=$("#edit-error");if(target)target.textContent=err.message}
+}
+async function showHistory(id){
+ try{
+ const entries=await cloud.history(id);
+ const item=[...data.documents,...data.activities].find(x=>x.id===id);
+ const rows=entries.map(entry=>{
+   const prev=entry.before_value||{},after=entry.after_value||{};
+   const fields=entry.action==="UPDATE"?Object.keys(after).filter(k=>k!=="history"&&JSON.stringify(after[k])!==JSON.stringify(prev[k])).map(k=>k+": "+String(prev[k]??"—")+" → "+String(after[k]??"—")).slice(0,12).join("; "):entry.action==="INSERT"?"Record created":"Record deleted";
+   return'<div class="audit-event"><b>'+esc(entry.action)+'</b> · '+esc(entry.actor_name)+'<div class="small">'+esc(prettyTime(entry.occurred_at))+'</div><p>'+esc(fields)+'</p></div>';
+ }).join("");
+ openModal("Edit history · "+esc(item?.docNo||item?.type||id),'<p>Recorded automatically by the shared database. Previous versions can be reviewed even after edits.</p><div class="audit-events">'+(rows||"<p>No edits yet.</p>")+"</div>");
+ }catch(err){notice("Could not load history: "+err.message,"error")}
+}
+function download(name,content,type){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+function csv(items,name){download(name,"\ufeff"+items.map(row=>row.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(",")).join("\r\n"),"text/csv")}
+function backup(){download("DCC-shared-backup-"+today()+".json",JSON.stringify({...data,exported_at:new Date().toISOString()},null,2),"application/json")}
+function csvDocs(){csv([["No","Title","Type","Direction","Revision","Status","PIC","Registered","Due","Created By","Last Edited By"],...data.documents.map(d=>[d.docNo,d.title,d.category,d.direction,d.revision,d.status,d.owner,fmt(d.registered),fmt(d.due),d._meta?.creator_name,d._meta?.editor_name])],"DCC-Documents.csv")}
+function csvActivities(){csv([["Date","Category","Document","Quantity","Minutes","Status","Requestor","Created By","Last Edited By"],...data.activities.map(a=>[fmt(a.date),a.type,a.docNo,a.quantity,a.minutes,a.status,a.requestor,a._meta?.creator_name,a._meta?.editor_name])],"DCC-Activities.csv")}
+function dataPanel(){openModal("Data & Backup",'<div class="notice">This is a shared database. Only imported records are uploaded. Import does not replace other members’ work.</div><div class="toolbar">'+act("backup","Download JSON backup","primary")+act("import","Import prior JSON backup")+"</div><p class='small'>Existing records with matching IDs will be skipped. All newly imported records will show your account as the importer in the audit history.</p>")}
+async function importJson(file){
+ if(!file)return;
+ try{
+   const payload=JSON.parse(await file.text());
+   const count=(payload.documents?.length||0)+(payload.activities?.length||0);
+   if(!Array.isArray(payload.documents)||!Array.isArray(payload.activities))throw Error("File must contain documents and activities arrays");
+   if(!confirm("Import "+count+" records into the SHARED workspace? Existing record IDs will be skipped."))return;
+   notice("Importing "+count+" records…");
+   const result=await cloud.importBackup(payload);
+   closeModal();notice("Imported "+result.saved+" records, skipped "+result.skipped+(result.errors.length?", errors: "+result.errors.slice(0,2).join("; "):""),result.errors.length?"error":"success");
+ }catch(err){notice("Import failed: "+err.message,"error")}finally{$("#backup-input").value=""}
+}
+document.addEventListener("click",async ev=>{
+ const b=ev.target.closest("[data-action]");if(!b)return;const cmd=b.dataset.action;
+ if(cmd==="close"){closeModal();return}
+ if(cmd==="new-doc"){docEditor();return}if(cmd==="new-act"){actEditor();return}
+ if(cmd.startsWith("edit-doc:")){docEditor(cmd.slice(9));return}
+ if(cmd.startsWith("edit-act:")){actEditor(cmd.slice(9));return}
+ if(cmd.startsWith("history:")){await showHistory(cmd.slice(8));return}
+ if(cmd.startsWith("delete:")){const [_,kind,id]=cmd.split(":");await removeRecord(kind,id);return}
+ if(cmd==="backup"){backup();return}if(cmd==="import"){$("#backup-input").click();return}
+ if(cmd==="csv-docs"){csvDocs();return}if(cmd==="csv-activities"){csvActivities();return}
+ if(cmd==="sign-out"){try{await cloud.signOut();closeModal()}catch(err){notice(err.message,"error")}return}
+ if(cmd==="retry"){try{await cloud.refresh()}catch(err){notice(err.message,"error")}return}
+ if(cmd==="excel"||cmd==="ppt"){
+   try{if(!window.DCCExports)throw Error("Export module unavailable");await window.DCCExports[cmd](data,range(),mode)}
+   catch(err){notice("Export failed: "+err.message,"error")}return
+ }
+});
+document.addEventListener("submit",async ev=>{
+ if(ev.target.id==="edit-form"){await saveEditor(ev);return}
+ if(ev.target.id==="login-form"){
+   ev.preventDefault();const form=ev.target,values=new FormData(form),btn=form.querySelector("button");btn.disabled=true;btn.textContent="Signing in…";
+   try{await cloud.signIn(values.get("email"),values.get("password"))}
+   catch(err){notice(err.message||"Sign in failed","error");btn.disabled=false;btn.textContent="Sign in"}return
+ }
+});
+document.addEventListener("input",ev=>{
+ if(ev.target.id!=="dcc-search")return;
+ search=ev.target.value;const n=ev.target.selectionStart;render();const el=$("#dcc-search");if(el){el.focus();el.setSelectionRange(n,n)}
+});
+document.addEventListener("change",ev=>{if(ev.target.id==="dcc-filter"){filter=ev.target.value;render()}});
+$all("#nav button").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready")return;page=b.dataset.page;filter=search="";render()}));
+$all("[data-mode]").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready")return;mode=b.dataset.mode;render()}));
+$("#period-prev").onclick=()=>{if(state==="ready")move(-1)};$("#period-next").onclick=()=>{if(state==="ready")move(1)};
+$("#backup-input").addEventListener("change",ev=>importJson(ev.target.files?.[0]));
+$("#data-menu").addEventListener("click",()=>{if(state==="ready")dataPanel()});
+dlg.addEventListener("close",()=>{editing=null;pendingSave=false;cloud.setEditing(null)});
+cloud.start({
+ onData:records=>{data=records;if(state==="ready")render()},
+ onStatus:o=>{state=o.state;message=o.detail||"";activeUser=o.user;activeName=o.displayName||"";presence=o.online||[];render()},
+ onPresence:online=>{presence=online;if(state==="ready")header()}
+}).catch(err=>{state="error";message=err.message||String(err);render()});
+render();
+})();
