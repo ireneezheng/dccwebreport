@@ -1,15 +1,15 @@
-# DCC Workspace — Private Invite-Only Team Login (Development)
+# DCC Workspace — Invite-Only Username/Password + Google Sign-In (Development)
 
 **Branch:** `account` (no changes to `main`).
 
-The `account` branch adds invite-only username/password login, sign out, first-time account setup and shared DCC records. **Start with two members; add more by administrator invitation later.** It does not publish a second website automatically. The current GitHub Pages website still serves `main`.
+The `account` branch supports **both username/password and Google sign-in** as separate login choices, plus sign out, first-time username/password setup and shared DCC records. **Start with two members; add more by administrator invitation later.** It does not publish a second website automatically. The current GitHub Pages website still serves `main`.
 
 ## User experience
 
-- **Login:** choose a username and password on the login page. The username is case-insensitive.
+- **Login:** choose either your DCC username + password **or** the additional **Continue with Google** button. The username is case-insensitive. Google sign-in does not remove the original login method.
 - **First invitation:** an administrator invites a specific email address, and inserts that Supabase Auth user into the invited-member DCC allowlist. The user opens the email invitation in the account-branch preview, then **chooses a unique username and a password**. No public registration is offered.
 - **Signed in:** access Document Register, Activity Log, Overview and Reports with the same rights as the other member.
-- **My account:** change the username or password.
+- **My account:** username/password members may change their DCC credentials. Google users authenticate through their Google account; they do not need to create a new DCC password.
 - **Sign out:** end the authentication session and immediately hide all shared data.
 - **Attribution:** every created/modified document or activity records the actual signed-in member in a database audit log. Both members can see who made each edit.
 - **Realtime:** work done by either member syncs to the other after Save. Conflicting edits are rejected rather than silently overwriting a newer version.
@@ -79,3 +79,11 @@ The branch contains the implementation and documentation, but cannot be fully ac
 The DCC team starts with two user accounts, but **there is no maximum account count**. **Keep `Allow new users to sign up` disabled**. The Supabase project owner may invite another email through Authentication → Users, then add that Auth user's UUID to `public.dcc_members`. The invited person chooses a unique username and password through the normal onboarding flow. All approved members have identical access to shared DCC records. Everyone else is denied by RLS.
 
 **Important for the already-created Supabase project:** the previous `schema.sql` included a trigger limiting membership to two. Because the user has already run the older SQL, run [`supabase/migrations/20261223_expand_invited_members.sql`](./supabase/migrations/20261223_expand_invited_members.sql) once in Supabase SQL Editor to remove that trigger. This migration does not delete accounts or data. Do **not** re-run the whole original schema simply to remove the limit. If two member accounts already exist, the migration is compatible with them.
+
+## Google Sign-In is optional, not a replacement
+
+The `account` frontend shows two choices: **username/password** and **Continue with Google**. Existing username/password authentication, invite onboarding, login Edge Function and account settings remain in place.
+
+Google OAuth configuration (still pending): in Supabase **Authentication > Sign In / Providers > Google**, enable Google and configure a Google Cloud OAuth Web Client ID and Secret. Use the exact Supabase callback URI displayed by the Google provider in Google Cloud authorized redirect URIs. Under **Authentication > URL Configuration**, allow the HTTPS preview URL that serves the `account` branch. The normal main-branch Pages URL does not preview these changes.
+
+**Public signups can remain disabled.** Both login methods are further restricted by the DCC `dcc_members` allowlist and RLS. For Google to sign in, the chosen Google identity must correspond to an existing, approved Supabase Auth user; Google OAuth identity linking and disabled-signup behavior require live testing. An unapproved Google user is not authorized to access records. Use only public Supabase URL and publishable key in `config.js`. Never commit Google's Client Secret, Supabase's service-role secret or a user's password to GitHub.
