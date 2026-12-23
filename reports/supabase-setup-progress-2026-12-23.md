@@ -21,3 +21,13 @@ The user confirmed completing the Supabase project creation step and asked for t
 - The user's confirmation of project creation is recorded; successful SQL execution is not yet confirmed.
 - Do not share the database password or the service-role secret; never add them to GitHub.
 - The standalone Word living report was updated locally for this task; the branch's stored DOCX has not been replaced in this update.
+
+## Supabase SQL safety warning — user's screenshot
+
+The Supabase SQL Editor showed **Potential issue detected** and said that the proposed SQL included potentially destructive operations. This is a warning modal, not a failed query.
+
+The account-branch `schema.sql` was previously inspected: it contains DCC-scoped `DROP TRIGGER IF EXISTS`, `DROP POLICY IF EXISTS`, and DCC constraint replacement; it does not contain a broad `DROP TABLE` or blanket `DELETE` statement.
+
+Guidance: **only if this is the newly created, empty DCC project with no existing important records**, proceed by clicking **Run query**. If successful, separately execute `username-auth.sql`. If the query reports an error, stop and provide the exact error; do not continue setup. No actual query execution was verified by the assistant.
+
+The latest revised DOCX report has been generated for download in the conversation, but the binary DOCX in GitHub was not replaced in this update. `main` remains untouched.
