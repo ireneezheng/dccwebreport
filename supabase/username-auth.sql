@@ -79,6 +79,6 @@ grant execute on function public.dcc_login_rate_check(text,integer,integer)
 -- Admin onboarding procedure (run manually, never from frontend):
 -- 1. Supabase Dashboard > Authentication > Users > Invite two email addresses.
 -- 2. Copy their two auth.users UUIDs.
--- 3. Add each UUID to public.dcc_members using an INSERT (two accounts max).
+-- 3. Add each invited UUID to public.dcc_members using an INSERT (start with two; add others later).
 -- 4. Invited users follow the emailed link, pick username and password in the DCC web app.
 -- 5. Disable self-service "Allow new users to sign up" in Supabase Auth settings.
