@@ -63,7 +63,7 @@ async function connect(){
    if(token!==connectionSerial)return;
    if(result.error)throw result.error;
    if(!result.data.some(m=>m.user_id===person.id)){
-     clearLive();status("denied","This account is not on the DCC two-person allowlist. Ask the project owner to add its Auth user UUID.");
+     clearLive();status("denied","This account is not on the DCC approved-member list. Ask the project owner to add its Auth user UUID.");
      return;
    }
    if(channel)client.removeChannel(channel).catch(()=>{});
