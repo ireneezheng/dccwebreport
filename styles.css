@@ -31,3 +31,10 @@
 #dialog-inner .formgrid{max-height:63vh}
 #dialog-inner .formgrid{grid-template-columns:1fr!important}
 }
+
+
+/* Both supported sign-in methods: username/password and Google OAuth */
+.auth-separator{text-align:center;position:relative;margin:16px 0;color:#667892;font-size:12px}
+.google-login{width:100%;background:#fff;border:1px solid #d0d8e7;border-radius:10px;padding:11px 15px;font-weight:650;color:#24324a;display:flex;align-items:center;justify-content:center;gap:10px}
+.google-login:hover{background:#f4f7fb;border-color:#98a9c7}
+.google-login::before{content:"G";font-family:Arial,sans-serif;font-weight:800;font-size:18px;color:#4285f4}
