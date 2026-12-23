@@ -69,9 +69,11 @@ async function connect(){
    if(channel)client.removeChannel(channel).catch(()=>{});
    user=person;members=result.data;
    const profile=members.find(m=>m.user_id===person.id);
-   const usesGoogle=person.app_metadata?.provider==="google" ||
-     person.identities?.some(identity=>identity.provider==="google");
-   if(!profile?.username && !usesGoogle){
+   // Google users do not need to create a DCC password or username.
+   // Invited email/password users still complete their username/password setup.
+   const linkedGoogle=person.identities?.some(i=>i.provider==="google")||
+     person.app_metadata?.providers?.includes("google")||person.app_metadata?.provider==="google";
+   if(!profile?.username&&!linkedGoogle){
      ready=false;status("onboarding");return;
    }
    ready=true;status("loading");
@@ -143,15 +145,16 @@ async function updatePassword(password){
  const {error}=await client.auth.updateUser({password});
  if(error)throw error;
 }
-// Optional Google OAuth login. The existing username/password login remains unchanged.
+// Google is an optional sign-in method alongside username/password.
+// The signed-in identity must still be on the administrator-approved dcc_members list.
 async function signInWithGoogle(){
- if(!client||!configured)throw Error("Supabase has not been configured yet.");
- if(!/^https?:$/.test(window.location.protocol))
-   throw Error("Open DCC through an HTTPS preview URL or a local web server.");
- const redirectTo=window.location.origin+window.location.pathname;
+ if(!client||!configured)throw Error("Supabase has not been connected.");
+ const current=new URL(window.location.href);
+ if(!["https:","http:"].includes(current.protocol))throw Error("Use an HTTPS preview or a localhost development server.");
+ current.search="";current.hash="";
  const {error}=await client.auth.signInWithOAuth({
    provider:"google",
-   options:{redirectTo,queryParams:{prompt:"select_account"}}
+   options:{redirectTo:current.toString(),queryParams:{prompt:"select_account"}}
  });
  if(error)throw error;
 }
