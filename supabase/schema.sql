@@ -19,22 +19,12 @@ $$;
 revoke all on function public.dcc_is_member() from public, anon;
 grant execute on function public.dcc_is_member() to authenticated;
 
--- Invitation is admin-only. Prevent accidentally registering a third DCC member.
-create or replace function public.dcc_limit_members()
-returns trigger language plpgsql security definer
-set search_path = ''
-as $$
-begin
-  perform pg_catalog.pg_advisory_xact_lock(91282721);
-  if (select count(*) from public.dcc_members) >= 2 then
-    raise exception 'DCC currently supports two members. Remove an old member before inviting another.';
-  end if;
-  return new;
-end $$;
+-- DCC membership is invitation-only and may grow beyond two users.
+-- This drops the old hard-coded two-member trigger if the early schema was run.
+-- Only an administrator with privileged SQL access can insert members;
+-- public visitors and ordinary authenticated users have no INSERT grant.
 drop trigger if exists dcc_limit_members_insert on public.dcc_members;
-create trigger dcc_limit_members_insert
-before insert on public.dcc_members
-for each row execute function public.dcc_limit_members();
+drop function if exists public.dcc_limit_members();
 
 create table if not exists public.dcc_records (
   id text primary key,
@@ -173,14 +163,14 @@ begin
   end if;
 end $$;
 
--- In Supabase Dashboard > Authentication > Users, create/invite exactly two users.
+-- Start with two invited users; invite more later through the administrator.
 -- After that, insert their UUIDs into the allowlist:
 -- insert into public.dcc_members (user_id,display_name) values
 -- ('FIRST_AUTH_USER_UUID','Account One'),
 -- ('SECOND_AUTH_USER_UUID','Account Two');
 
 -- Private Realtime Presence channel security.
--- See Supabase Realtime Authorization docs. Only the two allowlisted
+-- See Supabase Realtime Authorization docs. Only explicitly allowlisted
 -- authenticated members may publish or see presence on this topic.
 drop policy if exists "DCC team presence read" on realtime.messages;
 create policy "DCC team presence read"
