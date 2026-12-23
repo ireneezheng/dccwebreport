@@ -8,7 +8,7 @@ const configured=Boolean(
   typeof conf.publishableKey==="string" && conf.publishableKey.length>20
 );
 let client=null, channel=null, members=[], rows=new Map(), user=null, ready=false, online=[], watch=null, notice=null, presenceCallback=null, authSubscription=null, refreshTimer=null, connectionSerial=0, editedId=null;
-const getName=id=>{const m=members.find(m=>m.user_id===id);return m?.display_name||(id?String(id).slice(0,8):"Unknown")};
+const getName=id=>{const m=members.find(m=>m.user_id===id);return m?.username||m?.display_name||(id?String(id).slice(0,8):"Unknown")};
 function emit(){
  if(!ready)return;
  const out={documents:[],activities:[]};
@@ -59,7 +59,7 @@ async function connect(){
    const auth=await client.auth.getUser();
    if(auth.error||!auth.data.user){clearLive();status("signed_out");return;}
    const person=auth.data.user;
-   result=await client.from("dcc_members").select("user_id,display_name").order("added_at");
+   result=await client.from("dcc_members").select("user_id,display_name,username").order("added_at");
    if(token!==connectionSerial)return;
    if(result.error)throw result.error;
    if(!result.data.some(m=>m.user_id===person.id)){
@@ -68,6 +68,12 @@ async function connect(){
    }
    if(channel)client.removeChannel(channel).catch(()=>{});
    user=person;members=result.data;
+   const profile=members.find(m=>m.user_id===person.id);
+   const usesGoogle=person.app_metadata?.provider==="google" ||
+     person.identities?.some(identity=>identity.provider==="google");
+   if(!profile?.username && !usesGoogle){
+     ready=false;status("onboarding");return;
+   }
    ready=true;status("loading");
    await load();
    if(token!==connectionSerial)return;
@@ -87,21 +93,65 @@ async function start(handlers){
  authSubscription=auth.subscription;
  await connect();
 }
-// Google is the ONLY sign-in method offered by the DCC website.
-// Supabase Auth verifies the identity; member allowlisting + RLS control data access.
+async function signIn(username,password){
+ if(!client || !configured)throw Error("Cloud authentication has not been configured.");
+ const loginUrl=conf.url.replace(/\/$/,"")+"/functions/v1/dcc-username-login";
+ const response=await fetch(loginUrl,{
+   method:"POST",
+   headers:{"Content-Type":"application/json","apikey":conf.publishableKey},
+   body:JSON.stringify({username:String(username||"").trim().toLowerCase(),password})
+ });
+ let payload={};
+ try{payload=await response.json()}catch{throw Error("The login service returned an invalid response.");}
+ if(!response.ok)throw Error(payload.error||"Username or password is incorrect.");
+ if(!payload.access_token||!payload.refresh_token)throw Error("The login service returned an incomplete session.");
+ const {error}=await client.auth.setSession({
+   access_token:payload.access_token,refresh_token:payload.refresh_token
+ });
+ if(error)throw error;
+ await connect();
+}
+async function finishSetup(username,password){
+ if(!client)throw Error("Supabase is not connected.");
+ const chosen=String(username||"").trim().toLowerCase();
+ if(!/^[a-z][a-z0-9_.-]{2,23}$/.test(chosen))
+   throw Error("Username: 3–24 characters; begin with a letter and use letters, numbers, dots, underscores or dashes.");
+ if(typeof password!=="string"||password.length<12||password.length>128)
+   throw Error("Password must be between 12 and 128 characters.");
+ const {data:auth,error:authError}=await client.auth.getUser();
+ if(authError||!auth.user)throw Error("Your invitation has expired. Open the invitation email again.");
+ const {data:member,error:memberError}=await client.from("dcc_members")
+   .select("user_id").eq("user_id",auth.user.id).maybeSingle();
+ if(memberError||!member)throw Error("This account has not been approved for DCC.");
+ const {error:passwordError}=await client.auth.updateUser({password});
+ if(passwordError)throw passwordError;
+ const {error:nameError}=await client.rpc("dcc_choose_username",{chosen_username:chosen});
+ if(nameError)throw Error(nameError.code==="23505"?"That username is already taken. Choose another.":nameError.message);
+ await connect();
+}
+async function updateUsername(username){
+ assertReady();
+ const chosen=String(username||"").trim().toLowerCase();
+ const {error}=await client.rpc("dcc_choose_username",{chosen_username:chosen});
+ if(error)throw Error(error.code==="23505"?"That username is already taken.":error.message);
+ await connect();
+}
+async function updatePassword(password){
+ assertReady();
+ if(typeof password!=="string"||password.length<12||password.length>128)
+   throw Error("Password must be between 12 and 128 characters.");
+ const {error}=await client.auth.updateUser({password});
+ if(error)throw error;
+}
+// Optional Google OAuth login. The existing username/password login remains unchanged.
 async function signInWithGoogle(){
- if(!client || !configured)throw Error("Supabase is not configured yet.");
- // Return to this exact preview URL, not the published main-branch website.
- const location=new URL(window.location.href);
- if(!["http:","https:"].includes(location.protocol))
-   throw Error("Open the account branch using an HTTPS preview or localhost server.");
- location.search="";location.hash="";
+ if(!client||!configured)throw Error("Supabase has not been configured yet.");
+ if(!/^https?:$/.test(window.location.protocol))
+   throw Error("Open DCC through an HTTPS preview URL or a local web server.");
+ const redirectTo=window.location.origin+window.location.pathname;
  const {error}=await client.auth.signInWithOAuth({
    provider:"google",
-   options:{
-     redirectTo:location.toString(),
-     queryParams:{prompt:"select_account"}
-   }
+   options:{redirectTo,queryParams:{prompt:"select_account"}}
  });
  if(error)throw error;
 }
@@ -163,5 +213,5 @@ function setEditing(id){
  editedId=id||null;
  if(channel&&user)channel.track({user_id:user.id,editing:editedId,at:new Date().toISOString()}).catch(()=>{});
 }
-window.DCCCloud={configured,start,signInWithGoogle,signOut,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user};
+window.DCCCloud={configured,start,signIn,signInWithGoogle,signOut,finishSetup,updateUsername,updatePassword,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user};
 })();
