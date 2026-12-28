@@ -1,6 +1,7 @@
-// Copy the two public client values from Supabase Dashboard > Connect / API.
-// This file is published by GitHub Pages: NEVER enter a service_role / secret key here.
+// Public browser-only Supabase configuration for DCC Workspace.
+// Only the project URL and PUBLISHABLE key may be placed here.
+// Never include a secret/service_role key, database password or Google OAuth secret.
 window.DCC_CONFIG = {
-  url: "",
-  publishableKey: ""
+  url: "https://bajtxoaapbaqydpjrbcb.supabase.co",
+  publishableKey: "sb_publishable_kN1plcIF8ei_tWvq314JsQ_wXBvux61"
 };
