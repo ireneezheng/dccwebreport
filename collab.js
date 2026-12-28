@@ -85,7 +85,18 @@ async function connect(){
 async function start(handlers){
  watch=handlers.onData;notice=handlers.onStatus;presenceCallback=handlers.onPresence;
  if(!configured){status("setup");return;}
- if(!window.supabase?.createClient){status("error","Supabase library did not load. Check your internet connection.");return;}
+ if(!window.supabase?.createClient){
+   try {
+     if(window.DCC_SUPABASE_READY)await window.DCC_SUPABASE_READY;
+   }catch(err){
+     status("error",err.message||"Supabase SDK could not load.");
+     return;
+   }
+ }
+ if(!window.supabase?.createClient){
+   status("error","Supabase SDK is missing. Reload the website outside the Netlify embedded preview.");
+   return;
+ }
  client=window.supabase.createClient(conf.url.replace(/\/$/,""),conf.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  status("loading");
  const {data:auth}=client.auth.onAuthStateChange((event)=>{
