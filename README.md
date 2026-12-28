@@ -18,3 +18,11 @@ HTML, CSS, JavaScript, serta Supabase (Authentication dan PostgreSQL).
 Melanjutkan pengujian login kedua akun, penyimpanan dan pengeditan dokumen, sinkronisasi data antarpengguna, serta keamanan akses database.
 
 > Website ini masih dalam pengembangan dan belum dinyatakan siap digunakan untuk dokumen internal yang sensitif.
+
+
+## Letter Number Request — UI preview (`request` branch)
+
+- `request.html`: employee request and unused-number return form (no DCC login).
+- `request-admin.html`: standalone admin UI preview; the same UI is available in the signed-in workspace under **Requests**.
+- The preview uses sample records and a dedicated browser-only demo store; it deliberately does **not** write to Supabase or the live Document Register. Demo numbers are not official letter numbers. Submission, reservation, release, reuse and the WhatsApp draft are for UI testing only. Production number format, secure public submission, admin-only permissions, and transactional allocation/audit rules still require backend implementation. Do not enter confidential data.
+

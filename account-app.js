@@ -96,16 +96,16 @@ function header(){
  $all("#nav button").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.page===page)});
  $all("[data-mode]").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.mode===mode)});
  $("#period-prev").disabled=$("#period-next").disabled=!isReady;
- const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports"};
+ const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports",requests:"Incoming Requests"};
  $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="onboarding"?"Create your DCC account":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
- $("#page-subtitle").textContent=isReady?"Shared documents and work activity · real-time team workspace":"Invited members · equal access · shared secure records";
+ $("#page-subtitle").textContent=isReady?(page==="requests"?"Review letter number requests and manage reservations.":"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
  const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
- $("#periodbar").style.display=isReady?"":"none";
+ $("#periodbar").style.display=isReady&&page!=="requests"?"":"none";
  $("#data-menu").disabled=!isReady;$("#data-menu").textContent="Data & Backup";
  $(".avatar").textContent=isReady?(activeName||"DCC").split(/\s+/).map(a=>a[0]).slice(0,2).join("").toUpperCase():"DCC";
  const root=$(".head-actions");let bar=$("#dcc-account-menu");if(!bar){bar=document.createElement("div");bar.id="dcc-account-menu";bar.className="member-header";root.insertBefore(bar,$(".avatar"))}
  bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("account-settings","My account")+act("sign-out","Sign out"):state==="onboarding"?act("sign-out","Sign out"):"";
- $("#heading-actions").innerHTML=!isReady?"":page==="documents"?act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary"):page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
+ $("#heading-actions").innerHTML=!isReady?"":page==="documents"?act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary") :page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):page==="requests"?'<a class="req-button req-primary" href="request.html" target="_blank" rel="noopener">Open employee form ↗</a>':act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
 }
 function setupScreen(){
  return'<section class="panel setup-panel"><h2>Secure account setup required</h2><p>The private shared workspace has not been connected to a database yet. Login is disabled until the invited accounts and server-side access rules are configured.</p><div class="notice"><b>Administrator setup:</b> Create a Supabase project; run <code>supabase/schema.sql</code> and <code>supabase/username-auth.sql</code>; deploy <code>dcc-username-login</code>; invite the first two users and allowlist their UUIDs (more can be added later); then set <code>config.js</code> to the project URL and publishable key.</div><p>No passwords or private keys should be committed to GitHub. <b>Main</b> remains unchanged.</p><p><a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch setup guide</a></p></section>';
@@ -124,6 +124,7 @@ function accountSettings(){
 }
 function render(){
  header();
+ if(state==="ready"&&page==="requests"){window.DCCRequests.mountAdmin($("#app"));return;}
  $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="onboarding"?onboardingScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
 }
 function openModal(title,content){$("#dialog-inner").innerHTML='<div class="between"><h2 id="modal-title">'+title+"</h2>"+act("close","✕")+"</div>"+content;dlg.showModal()}
