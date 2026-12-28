@@ -1,0 +1,18 @@
+# Keep private secrets and locally downloaded OAuth credentials out of GitHub.
+# Google OAuth client downloads (never commit these).
+client_secret*.json
+*oauth*credentials*.json
+*oauth-client*.json
+google-oauth*.json
+documentation/*secret*.json
+documentation/*credentials*.json
+
+# Local configuration / environment secrets.
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+
+# Passwords and private keys must never be added to config.js or static assets.
