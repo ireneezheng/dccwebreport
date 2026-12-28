@@ -23,6 +23,26 @@ const field=(title,key,value="",type="text",required=false)=>'<label>'+title+'<i
 const selectField=(title,key,items,value)=>'<label>'+title+'<select name="'+key+'">'+option(items,value)+"</select></label>";
 let data={documents:[],activities:[]},state="loading",message="",presence=[],activeUser=null,activeName="",page="overview",mode="monthly",anchor=today(),filter="",search="",editing=null,pendingSave=false,onlineState="";
 const dlg=$("#dialog");
+// Supabase redirects failed Google OAuth attempts back with errors in the
+// URL query or hash. Surface them instead of silently showing the login form.
+function oauthReturnError(){
+ try{
+   const query=new URLSearchParams(window.location.search||"");
+   const fragment=new URLSearchParams((window.location.hash||"").replace(/^#/,""));
+   const code=fragment.get("error_code")||query.get("error_code")||"";
+   const reason=fragment.get("error_description")||query.get("error_description")||
+     fragment.get("error")||query.get("error")||"";
+   if(!reason&&!code)return "";
+   // Do not leave a rejected sign-in token or error in the browser address bar.
+   try{window.history.replaceState(window.history.state,"",window.location.pathname);}catch{}
+   if(code==="signup_disabled"||/sign.?ups? (?:are )?not allowed/i.test(reason)){
+     return "Google authentication was rejected because new Supabase user sign-ups are disabled. Ask the DCC administrator to add this Google email in Supabase Authentication > Users. Google Test Users alone are not Supabase users.";
+   }
+   return ("Google sign-in error"+(code?" ("+code+")":"")+": "+reason).slice(0,440);
+ }catch{return ""}
+}
+let oauthFailure=oauthReturnError();
+
 function userLabel(id){return cloud.getName(id)}
 function metadata(record){return record?'<div class="record-byline">Created by <b>'+esc(record._meta?.creator_name||"—")+'</b> · Last edited by <b>'+esc(record._meta?.editor_name||"—")+'</b> · '+esc(prettyTime(record._meta?.updated_at))+'</div>':""}
 function notice(text,type="info"){const t=$("#toast");t.classList.remove("hide");t.textContent=text;t.dataset.type=type;t.style.display="block";clearTimeout(notice.timer);notice.timer=setTimeout(()=>t.style.display="none",6500)}
@@ -91,7 +111,7 @@ function setupScreen(){
  return'<section class="panel setup-panel"><h2>Secure account setup required</h2><p>The private shared workspace has not been connected to a database yet. Login is disabled until the invited accounts and server-side access rules are configured.</p><div class="notice"><b>Administrator setup:</b> Create a Supabase project; run <code>supabase/schema.sql</code> and <code>supabase/username-auth.sql</code>; deploy <code>dcc-username-login</code>; invite the first two users and allowlist their UUIDs (more can be added later); then set <code>config.js</code> to the project URL and publishable key.</div><p>No passwords or private keys should be committed to GitHub. <b>Main</b> remains unchanged.</p><p><a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch setup guide</a></p></section>';
 }
 function loginScreen(){
- return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Welcome back</h2><p>Sign in with your chosen username and password. Only invited DCC team members can access the workspace.</p><form id="login-form"><label>Username<input name="username" autocomplete="username" spellcheck="false" autocapitalize="none" maxlength="24" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" required placeholder="Your username"></label><label>Password<input name="password" type="password" autocomplete="current-password" required minlength="8"></label><button type="submit" class="primary" id="login-button">Sign in</button></form><div class="auth-separator">or</div><button class="google-login" type="button" data-action="google-login">Continue with Google</button><p class="small">New here? Request an invitation from the DCC administrator. Public registration is disabled.</p></section>';
+ return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Welcome back</h2><p>Sign in with your chosen username and password. Only invited DCC team members can access the workspace.</p>'+(oauthFailure?'<div class="notice warn" role="alert"><b>Google sign-in did not finish.</b><p>'+esc(oauthFailure)+'</p></div>':"")+'<form id="login-form"><label>Username<input name="username" autocomplete="username" spellcheck="false" autocapitalize="none" maxlength="24" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" required placeholder="Your username"></label><label>Password<input name="password" type="password" autocomplete="current-password" required minlength="8"></label><button type="submit" class="primary" id="login-button">Sign in</button></form><div class="auth-separator">or</div><button class="google-login" type="button" data-action="google-login">Continue with Google</button><p class="small">New here? Request an invitation from the DCC administrator. Public registration is disabled.</p></section>';
 }
 function onboardingScreen(){
  return'<section class="panel auth-panel"><div class="auth-emblem">DCC</div><h2>Set up your account</h2><p>Your invitation has been verified. Choose the username and password you will use to enter DCC Workspace.</p><div class="notice">Only invited team members can create a profile. Your username will also appear beside the records you create or edit.</div><form id="onboarding-form"><label>Choose a username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="24" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" placeholder="e.g. dcc_irene"></label><p class="small">3–24 characters, starting with a letter. Letters, numbers, dots, underscores and hyphens allowed.</p><label>Create password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label><label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="128"></label><button type="submit" class="primary">Activate my account</button><p id="auth-form-error" class="error-text" role="alert"></p></form>'+act("sign-out","Sign out")+'</section>';
