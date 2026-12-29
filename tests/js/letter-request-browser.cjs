@@ -62,7 +62,14 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
     if(url.pathname==="/request-config.js")return route.fulfill({contentType:"application/javascript",body:'window.DCC_REQUESTS_CONFIG={mode:"live",approvedProjectUrl:"https://test.supabase.co",turnstileSiteKey:"mock"};'});
     return route.continue();
    }
-   if(url.hostname==="challenges.cloudflare.com"){if(blockChallengeOnce){blockChallengeOnce=false;return route.abort()}return route.fulfill({contentType:"application/javascript",body:'window.turnstile={ready:cb=>cb(),render:(el,cfg)=>{setTimeout(()=>cfg.callback("mock-challenge"),0);return "widget"},remove:()=>{},reset:()=>{}}'});}
+   if(url.hostname==="challenges.cloudflare.com"){
+    if(blockChallengeOnce){blockChallengeOnce=false;return route.abort()}
+    const onload=url.searchParams.get("onload");
+    assert.match(onload||"",/^dccTurnstileLoaded\d+$/);
+    // Model Cloudflare's bootstrap: DOM script load precedes API readiness.
+    // Calling ready() or render() before the provider callback must fail.
+    return route.fulfill({contentType:"application/javascript",body:`window.turnstile={ready:()=>{throw Error("ready called before API initialization")},render:()=>{throw Error("render called before API initialization")}};setTimeout(()=>{window.turnstile={render:(el,cfg)=>{setTimeout(()=>cfg.callback("mock-challenge"),0);return "widget"},remove:()=>{},reset:()=>{}};window[${JSON.stringify(onload)}]()},200);`});
+   }
    if(url.hostname==="test.supabase.co"&&url.pathname.endsWith("/dcc-letter-request")){
     const cors={"Access-Control-Allow-Origin":new URL(base).origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey"};
     if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:cors});
@@ -75,7 +82,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await lp.getByLabel("Subject").fill("Preserved test data");
   assert.equal(await lp.getByRole("button",{name:"Submit request",exact:true}).isDisabled(),true);
   await lp.getByRole("button",{name:"Retry security verification"}).click();
-  await lp.getByRole("button",{name:"Submit request",exact:true}).waitFor();
+  await lp.waitForFunction(()=>!document.querySelector('#req-submit button[type="submit"]').disabled);
   assert.equal(await lp.getByLabel("Subject").inputValue(),"Preserved test data");
   await fill(lp,"Live mock");
   assert.equal(calls[0].action,"submit");assert.match(calls[0].requestKey,/^[0-9a-f-]{36}$/);

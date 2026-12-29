@@ -88,20 +88,25 @@ const noteFor=r=>{
 };
 const normalizedPhone=v=>String(v||"").replace(/[^\d]/g,"").replace(/^0/,"62");
 const waUrl=(r,msg)=>{let phone=normalizedPhone(r.whatsapp);return /^[1-9]\d{7,14}$/.test(phone)?"https://wa.me/"+phone+"?text="+encodeURIComponent(msg):""};
-let turnstileLoad;
+let turnstileLoad,turnstileAttempt=0;
 function loadChallenge(){
  if(!turnstileLoad){
   const attempt=new Promise((resolve,reject)=>{
-   let script=null,settled=false;
+   const script=document.createElement("script"),callbackName="dccTurnstileLoaded"+(++turnstileAttempt);
+   let settled=false;
    const timeout=setTimeout(()=>fail("Security verification is taking too long. Check your connection and retry."),45000);
-   function fail(message){if(settled)return;settled=true;clearTimeout(timeout);script?.remove();reject(Error(message))}
-   function ready(){if(settled)return;if(!window.turnstile?.render||!window.turnstile?.ready){fail("Security verification could not initialize. Please retry.");return}
-    try{window.turnstile.ready(()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve()})}
-    catch{fail("Security verification could not initialize. Please retry.")}
-   }
-   if(window.turnstile?.render&&window.turnstile?.ready){ready();return}
-   script=document.createElement("script");script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";script.async=true;script.defer=true;
-   script.onload=ready;script.onerror=()=>fail("Security verification could not load. Check your connection and retry.");
+   function finish(){settled=true;clearTimeout(timeout);delete window[callbackName]}
+   function fail(message){if(settled)return;finish();script.remove();reject(Error(message))}
+   // The script element's load event can fire before Cloudflare's API is ready.
+   // Use Cloudflare's explicit API-ready callback rather than calling ready() on its bootstrap stub.
+   window[callbackName]=()=>{
+    if(settled)return;
+    if(typeof window.turnstile?.render!=="function"){fail("Security verification could not initialize. Please retry.");return}
+    finish();resolve();
+   };
+   script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload="+callbackName;
+   script.async=true;
+   script.onerror=()=>fail("Security verification could not load. Check your connection and retry.");
    document.head.appendChild(script);
   });
   turnstileLoad=attempt.catch(error=>{turnstileLoad=null;throw error});
@@ -134,7 +139,7 @@ function mountPublic(root){
    widget=window.turnstile.render(container,{sitekey:cfg.siteKey,action:"dcc_letter_"+(tab==="new"?"submit":"return"),
     callback:token=>{if(current===generation){challenge=token;err.textContent="";hideRetry();setFormPending(pending)}},
     "expired-callback":()=>{if(current===generation){challenge="";setFormPending(pending);try{window.turnstile.reset(widget)}catch{showRetry("Security verification has expired. Please retry.")}}},
-    "error-callback":()=>showRetry("Security verification failed. Check your connection or widget configuration and retry.")
+    "error-callback":code=>showRetry("Security verification failed"+(/^\d{3,8}$/.test(String(code))?" (Cloudflare "+code+")":"")+". Check your connection or widget configuration and retry.")
    });
   }catch(e){showRetry(e.message)}
  }
