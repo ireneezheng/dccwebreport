@@ -54,7 +54,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await dp.setViewportSize({width:390,height:844});await dp.goto(base+"request.html");
   assert.ok(await dp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await demo.close();console.log("PASS: demo employee/admin browser workflow and mobile width");
-  const calls=[],live=await browser.newContext({viewport:{width:1280,height:900}});
+  const calls=[],live=await browser.newContext({viewport:{width:1280,height:900}});let blockChallengeOnce=true;
   await live.route("**/*",async route=>{
    const url=new URL(route.request().url());
    if(url.origin===new URL(base).origin){
@@ -62,7 +62,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
     if(url.pathname==="/request-config.js")return route.fulfill({contentType:"application/javascript",body:'window.DCC_REQUESTS_CONFIG={mode:"live",approvedProjectUrl:"https://test.supabase.co",turnstileSiteKey:"mock"};'});
     return route.continue();
    }
-   if(url.hostname==="challenges.cloudflare.com")return route.fulfill({contentType:"application/javascript",body:'window.turnstile={ready:cb=>cb(),render:(el,cfg)=>{setTimeout(()=>cfg.callback("mock-challenge"),0);return "widget"},remove:()=>{},reset:()=>{}}'});
+   if(url.hostname==="challenges.cloudflare.com"){if(blockChallengeOnce){blockChallengeOnce=false;return route.abort()}return route.fulfill({contentType:"application/javascript",body:'window.turnstile={ready:cb=>cb(),render:(el,cfg)=>{setTimeout(()=>cfg.callback("mock-challenge"),0);return "widget"},remove:()=>{},reset:()=>{}}'});}
    if(url.hostname==="test.supabase.co"&&url.pathname.endsWith("/dcc-letter-request")){
     const cors={"Access-Control-Allow-Origin":new URL(base).origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type, apikey"};
     if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:cors});
@@ -70,7 +70,14 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
    }
    return route.abort();
   });
-  const lp=await live.newPage();await lp.goto(base+"request.html");await fill(lp,"Live mock");
+  const lp=await live.newPage();await lp.goto(base+"request.html");
+  await lp.getByRole("button",{name:"Retry security verification"}).waitFor();
+  await lp.getByLabel("Subject").fill("Preserved test data");
+  assert.equal(await lp.getByRole("button",{name:"Submit request",exact:true}).isDisabled(),true);
+  await lp.getByRole("button",{name:"Retry security verification"}).click();
+  await lp.getByRole("button",{name:"Submit request",exact:true}).waitFor();
+  assert.equal(await lp.getByLabel("Subject").inputValue(),"Preserved test data");
+  await fill(lp,"Live mock");
   assert.equal(calls[0].action,"submit");assert.match(calls[0].requestKey,/^[0-9a-f-]{36}$/);
   assert.equal(await lp.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v2")),null);
   await lp.goto(base+"request.html#return="+ID+"&token="+TOKEN);

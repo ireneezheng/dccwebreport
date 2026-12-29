@@ -90,13 +90,22 @@ const normalizedPhone=v=>String(v||"").replace(/[^\d]/g,"").replace(/^0/,"62");
 const waUrl=(r,msg)=>{let phone=normalizedPhone(r.whatsapp);return /^[1-9]\d{7,14}$/.test(phone)?"https://wa.me/"+phone+"?text="+encodeURIComponent(msg):""};
 let turnstileLoad;
 function loadChallenge(){
- if(window.turnstile?.render)return new Promise(resolve=>window.turnstile.ready(resolve));
- if(!turnstileLoad)turnstileLoad=new Promise((resolve,reject)=>{
-  const script=document.createElement("script");script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";script.async=true;
-  const timeout=setTimeout(()=>{script.remove();reject(Error("Security verification did not load. Please reload the page."))},15000);
-  script.onload=()=>{if(window.turnstile?.ready)window.turnstile.ready(()=>{clearTimeout(timeout);resolve()});else{clearTimeout(timeout);reject(Error("Security verification is unavailable."))}};
-  script.onerror=()=>{clearTimeout(timeout);reject(Error("Security verification could not load."))};document.head.appendChild(script)
- });
+ if(!turnstileLoad){
+  const attempt=new Promise((resolve,reject)=>{
+   let script=null,settled=false;
+   const timeout=setTimeout(()=>fail("Security verification is taking too long. Check your connection and retry."),45000);
+   function fail(message){if(settled)return;settled=true;clearTimeout(timeout);script?.remove();reject(Error(message))}
+   function ready(){if(settled)return;if(!window.turnstile?.render||!window.turnstile?.ready){fail("Security verification could not initialize. Please retry.");return}
+    try{window.turnstile.ready(()=>{if(settled)return;settled=true;clearTimeout(timeout);resolve()})}
+    catch{fail("Security verification could not initialize. Please retry.")}
+   }
+   if(window.turnstile?.render&&window.turnstile?.ready){ready();return}
+   script=document.createElement("script");script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";script.async=true;script.defer=true;
+   script.onload=ready;script.onerror=()=>fail("Security verification could not load. Check your connection and retry.");
+   document.head.appendChild(script);
+  });
+  turnstileLoad=attempt.catch(error=>{turnstileLoad=null;throw error});
+ }
  return turnstileLoad;
 }
 function mountPublic(root){
@@ -107,22 +116,27 @@ function mountPublic(root){
  let widget=null,challenge="",pending=false,generation=0,submittedKey="",submittedPayload="";
  const canReturn=()=>!live()||(/^[0-9a-f-]{36}$/i.test(prefill)&&/^[0-9a-f]{64}$/i.test(returnToken));
  function removeChallenge(){generation++;challenge="";if(widget!==null){try{window.turnstile?.remove(widget)}catch{}widget=null}}
- function widgetMarkup(){return live()?'<div id="req-challenge" aria-label="Security verification"></div>':""}
+ function widgetMarkup(){return live()?'<div id="req-challenge" aria-label="Security verification"></div><button class="req-button" type="button" id="req-challenge-retry" style="display:none" hidden>Retry security verification</button>':""}
  function setFormPending(value){
   pending=value;const b=root.querySelector('form button[type="submit"]');if(b)b.disabled=value||(live()&&!challenge);
   root.querySelectorAll("[data-req-tab]").forEach(x=>x.disabled=value);
  }
  async function setupChallenge(){
   if(!live()||!root.querySelector("form"))return;
-  const current=++generation,container=root.querySelector("#req-challenge"),err=root.querySelector("#req-error");
+  const current=++generation,container=root.querySelector("#req-challenge"),err=root.querySelector("#req-error"),retry=root.querySelector("#req-challenge-retry");
+  const hideRetry=()=>{retry.hidden=true;retry.style.display="none"};
+  const showRetry=message=>{if(current!==generation)return;challenge="";err.textContent=message;container.textContent="";retry.hidden=false;retry.style.display="";setFormPending(pending)};
+  retry.onclick=()=>{if(pending)return;removeChallenge();void setupChallenge()};
+  hideRetry();err.textContent="";container.textContent="Loading security verification…";setFormPending(pending);
   try{
    const cfg=API.config();await loadChallenge();if(current!==generation||!container.isConnected)return;
+   container.textContent="";
    widget=window.turnstile.render(container,{sitekey:cfg.siteKey,action:"dcc_letter_"+(tab==="new"?"submit":"return"),
-    callback:token=>{if(current===generation){challenge=token;setFormPending(pending)}},
-    "expired-callback":()=>{if(current===generation){challenge="";setFormPending(pending)}},
-    "error-callback":()=>{if(current===generation){challenge="";err.textContent="Security verification failed. Reload the page if needed.";setFormPending(pending)}}
+    callback:token=>{if(current===generation){challenge=token;err.textContent="";hideRetry();setFormPending(pending)}},
+    "expired-callback":()=>{if(current===generation){challenge="";setFormPending(pending);try{window.turnstile.reset(widget)}catch{showRetry("Security verification has expired. Please retry.")}}},
+    "error-callback":()=>showRetry("Security verification failed. Check your connection or widget configuration and retry.")
    });
-  }catch(e){if(current===generation){err.textContent=e.message;setFormPending(false)}}
+  }catch(e){showRetry(e.message)}
  }
  const newForm=()=>'<section class="req-card"><form class="req-form" id="req-submit">'+
  '<label>Full name '+required+'<input name="name" required maxlength="100" autocomplete="name" placeholder="Your name"></label>'+
