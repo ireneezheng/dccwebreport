@@ -14,6 +14,8 @@ psql_safe() { psql -X -v ON_ERROR_STOP=1 "$DCC_TEST_DATABASE_URL" "$@"; }
 psql_safe -f tests/sql/letter-requests-fixture.sql
 psql_safe -f supabase/letter-requests.sql
 psql_safe -f tests/sql/letter-requests-test.sql
+psql_safe -f supabase/letter-requests-public.sql
+psql_safe -f tests/sql/letter-requests-public-test.sql
 
 # A real concurrent test: two authenticated admins, separate sessions,
 # overlapping transactions. First transaction holds its series lock briefly.
@@ -87,3 +89,4 @@ if ! grep -q 'Only pending requests can be reserved' "$tmp/third-1" "$tmp/third-
   exit 1
 fi
 echo "PASS: overlapping reservations are unique; duplicate approval is blocked"
+

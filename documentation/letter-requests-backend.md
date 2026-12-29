@@ -1,6 +1,6 @@
 # Letter Number Request — backend setup (request branch)
 
-This is a staged backend migration for the DCC request module. The existing UI remains a **browser-local prototype**; no live requests are submitted yet. Do not enter confidential data in the preview.
+This is the staged backend and frontend integration for the DCC request module. The committed configuration remains **demo mode**; no live requests are submitted until test configuration is explicitly enabled. Do not enter confidential data in the preview.
 
 ## Schema and access
 
@@ -31,7 +31,7 @@ A row lock on the year/series serializes reservation and release. A partial uniq
 ## Staged setup
 
 1. Create a **test Supabase project** and apply the existing `supabase/schema.sql` first.
-2. Review and apply `supabase/letter-requests.sql` to the test project.
+2. Review and apply `supabase/letter-requests.sql` and then `supabase/letter-requests-public.sql` to the test project.
 3. Choose the actual official numbering format, numbering series boundaries, and starting sequence with DCC. The current implementation supports **one independently numbered series per letter year** with a literal prefix, sequence padding, and suffix. If official rules require department- or letter-type-specific sequences, extend the data model before enabling it.
 4. With privileged SQL access only, explicitly add approved existing DCC member UUIDs to `public.dcc_letter_admins`. Example (replace placeholder before executing):
 
@@ -51,8 +51,8 @@ A row lock on the year/series serializes reservation and release. A partial uniq
 
    Do not enable until DCC confirms the format and next sequence. Do not edit prefix/suffix/pad width after a ledger number has been generated without a controlled migration. This template is not an approved letter number format.
 
-6. Build the public Edge Function for employee submit/return with server-side request validation, anti-abuse controls/rate limiting, limits on request body size, and minimal public responses. Keep the service role key exclusively on the server; do not commit it or use it in the frontend. Return links must include the request ID and opaque token, avoid logging tokens, and prevent referral leakage. The admin workflow still sends WhatsApp messages manually.
-7. Connect the authenticated admin UI to its RPCs; remove demo storage and demo-number generation before production use. Preserve existing Google and username/password login.
+6. Configure and deploy the staged public Edge Function on the **test** project using the steps below. It validates employee data, Cloudflare Turnstile challenges, exact allowed origins, request size and persistent rate limits. It uses server-only service credentials and returns the request ID rather than private details.
+7. Set the public request configuration to live only after test data, authorization and numbering are ready. The signed-in admin UI calls the admin RPCs through the existing DCC session. In live mode the request module never reads or writes its demo store; anonymous standalone admin preview is disabled. Existing Google and username/password login remain unchanged.
 8. Test two-admin concurrency against the **test project**, review the existing register integration, and obtain DCC approval before production migration.
 
 ## Automated database test suite
@@ -71,6 +71,32 @@ DCC_DISPOSABLE_TEST_DATABASE=yes bash tests/sql/run-letter-requests-tests.sh
 docker stop dcc-letter-test-db
 ```
 
-Each run needs a fresh isolated database/cluster. The fixture deliberately does not apply the entire Supabase Auth/Realtime stack. Production Supabase migration, actual API integration, delivery of WhatsApp messages, and browser tests remain separate validation steps.
+Each run needs a fresh isolated database/cluster. The fixture deliberately does not apply the entire Supabase Auth/Realtime stack. The pure JavaScript tests also exercise the guarded endpoint and adapter using mocked network responses. The CI browser smoke tests use Chromium and mocked live network responses. Actual Edge Function deployment, production Supabase migration, real challenge verification, delivery of WhatsApp messages, and end-to-end browser tests with real test accounts remain separate validation steps.
 
 GitHub Actions also defines a request-branch-only test workflow (`.github/workflows/letter-requests-tests.yml`) that uses a disposable PostgreSQL 16 service and no production credentials.
+
+
+
+## Staged live-mode integration (test only)
+
+- The default `request-config.js` is deliberately `mode: "demo"`. There is no silent demo fallback if live access fails.
+- The additional `supabase/letter-requests-public.sql` migration provides server-only rate limits and idempotent submissions/returns. Admin queue/detail RPCs are admin-gated; the detail RPC returns the opaque reservation token only for a Reserved request. The migration replaces direct authenticated SELECT privileges on the request tables with these narrow RPCs. Apply it after the first migration.
+- The public employee Edge Function uses Cloudflare Turnstile as an independent human-verification layer. Create a Turnstile widget for the authorized test website(s). The site key is public; the secret is **server only**. Origin matching is an extra layer, not authentication.
+- Required Edge Function secrets/settings (enter in the test project's Edge Functions secrets panel or appropriate secret manager; never commit their values):
+  - `DCC_LETTER_REQUESTS_ENABLED=true` (default false).
+  - `DCC_LETTER_ALLOWED_ORIGINS`: comma-separated exact HTTPS origins of approved frontends, e.g. `https://example-test-site.example`. Local test origin must be explicitly allowed if needed.
+  - `DCC_TURNSTILE_SECRET`: the test widget secret.
+  - `DCC_LETTER_RATE_PEPPER`: a randomly generated high-entropy server-only secret.
+  - Supabase provides `SUPABASE_URL` and the legacy JWT `SUPABASE_SERVICE_ROLE_KEY` to the deployed function; only this trusted server function sends the service credential to PostgREST. Do not substitute a public key or expose the service JWT.
+- Deploy the function to the **test project only** (make sure the CLI is linked to that project):
+  ```sh
+  supabase functions deploy dcc-letter-request --no-verify-jwt
+  ```
+  The function is deliberately publicly callable for employees without user JWTs; it checks the challenge, origin, payload shape, rate limit and return token itself. It fails closed without complete server configuration.
+- Point the existing public `DCC_CONFIG` at the test Supabase project and its publishable key, with test accounts configured. Set `request-config.js` to `mode: "live"`, `approvedProjectUrl` to the **same** test project URL, and `turnstileSiteKey` to the associated public site key. Do not use production credentials/settings for the test. The public form uses only that publishable key; admin calls use the existing authenticated session.
+- The employee form verifies requests through the Edge Function and receives only the new request ID; retries of the same unmodified submission use a random idempotency key. Return links include the ID and bearer token in the URL fragment, which is cleared on page load. Reopen the original WhatsApp link if the page is refreshed before returning. The token is not part of list responses, public responses, or audit events. WhatsApp sends remain manual.
+- The admin queue refreshes every 30 seconds while idle, and has a manual refresh action. Authorization is checked on every admin queue/detail and mutation RPC. Browser previews remain separate from live data. The visible queue currently loads paginated snapshots up to a bounded size; larger registers require server-side search/archiving.
+- Durable rate buckets are HMAC-hashed and limited per contact/return ID and globally. Do not log tokens, payloads or secrets. Configure monitoring and retention/cleanup for old rate-limit buckets before launch. Review abuse protection and privacy separately for the real employee audience.
+- The older limitation still applies: the existing Document Register lacks a shared transactional linkage with the request number ledger. It is **not safe to enable independent official issuance across both modules** until the DCC numbering/SOP and that integration are agreed.
+
+References for configuration: [Supabase Edge Function authentication](https://supabase.com/docs/guides/functions/auth), [Cloudflare Turnstile client-side embedding](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/), and [server-side validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/).

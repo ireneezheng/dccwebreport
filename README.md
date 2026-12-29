@@ -24,7 +24,7 @@ Melanjutkan pengujian login kedua akun, penyimpanan dan pengeditan dokumen, sink
 
 - `request.html`: employee request and unused-number return form (no DCC login).
 - `request-admin.html`: standalone admin UI preview; the same UI is available in the signed-in workspace under **Requests**.
-- The preview uses sample records and a dedicated browser-only demo store; it deliberately does **not** write to Supabase or the live Document Register. Demo numbers are not official letter numbers. Submission, reservation, release, reuse and the WhatsApp draft are for UI testing only. Production number format still needs DCC confirmation. The staged backend below is not yet deployed or connected to this UI. Do not enter confidential data.
+- The preview uses sample records and a dedicated browser-only demo store; it deliberately does **not** write to Supabase or the live Document Register. Demo numbers are not official letter numbers. Submission, reservation, release, reuse and the WhatsApp draft are for UI testing only. Production number format still needs DCC confirmation. The staged integration below remains disabled by default. Do not enter confidential data.
 
 
 ## Letter Number Request — staged database backend
@@ -32,3 +32,11 @@ Melanjutkan pengujian login kedua akun, penyimpanan dan pengeditan dokumen, sink
 The additive migration `supabase/letter-requests.sql` implements the number ledger, request state transitions, separate admin role, return token, transactional reservation/reuse and audit events. No real numbering series or admin account is enabled by default. The existing UI preview remains demo-only.
 
 See [backend setup and testing](documentation/letter-requests-backend.md) for the migration steps, official numbering configuration, security boundaries, limitations, and disposable database test suite.
+
+
+
+## Letter Number Request — staged frontend/backend integration
+
+The request module now has an explicit, disabled-by-default live mode. The employee form calls a guarded Edge Function (without dashboard login), and the signed-in admin UI uses the existing DCC authentication session and narrow database RPCs. Live mode does not read/write the browser demo store. Public submission, return-link verification, idempotency, rate limiting and admin access are covered by additional automated tests. The function and migrations have not been deployed to the live Supabase project.
+
+See [staged live-mode setup](documentation/letter-requests-backend.md#staged-live-mode-integration-test-only) for the test project, challenge keys, deployment and numbering requirements.

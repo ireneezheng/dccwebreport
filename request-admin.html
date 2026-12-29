@@ -22,7 +22,11 @@
   </section>
   <div id="request-admin-root"></div>
 </main>
+<script src="config.js"></script>
+<script src="request-config.js"></script>
+<script src="request-api.js"></script>
 <script src="request-ui.js"></script>
-<script>window.DCCRequests.mountAdmin(document.getElementById("request-admin-root"));</script>
+<script>window.DCCRequests.mountAdmin(document.getElementById("request-admin-root"),{standalone:true});</script>
 </body>
 </html>
+

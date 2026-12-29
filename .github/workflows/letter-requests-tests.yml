@@ -3,13 +3,21 @@ on:
   push:
     branches: [request]
     paths:
-      - 'supabase/letter-requests.sql'
+      - 'supabase/letter-requests*.sql'
+      - 'supabase/functions/dcc-letter-request/**'
+      - 'request*.js'
+      - 'request*.html'
+      - 'tests/js/**'
       - 'tests/sql/**'
       - '.github/workflows/letter-requests-tests.yml'
   pull_request:
     branches: [request]
     paths:
-      - 'supabase/letter-requests.sql'
+      - 'supabase/letter-requests*.sql'
+      - 'supabase/functions/dcc-letter-request/**'
+      - 'request*.js'
+      - 'request*.html'
+      - 'tests/js/**'
       - 'tests/sql/**'
       - '.github/workflows/letter-requests-tests.yml'
   workflow_dispatch:
@@ -42,8 +50,22 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y postgresql-client
           fi
+      - name: Run frontend adapter and public endpoint tests
+        run: node --test tests/js/letter-request-integration.test.mjs
       - name: Run disposable database tests
         env:
           DCC_TEST_DATABASE_URL: postgresql://postgres:local_test_only@127.0.0.1:55432/dcc_test
           DCC_DISPOSABLE_TEST_DATABASE: "yes"
         run: bash tests/sql/run-letter-requests-tests.sh
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated Playwright runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dcc-browser" --no-audit --no-fund --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/dcc-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run browser smoke tests
+        run: |
+          NODE_PATH="$RUNNER_TEMP/dcc-browser/node_modules" node tests/js/letter-request-browser.cjs

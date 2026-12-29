@@ -2,3 +2,8 @@
 # The function itself performs strict username/password and membership validation.
 [functions.dcc-username-login]
 verify_jwt = false
+
+# Public employee requests: access is verified in the function itself.
+[functions.dcc-letter-request]
+verify_jwt = false
+
