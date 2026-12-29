@@ -40,3 +40,8 @@ See [backend setup and testing](documentation/letter-requests-backend.md) for th
 The request module now has an explicit, disabled-by-default live mode. The employee form calls a guarded Edge Function (without dashboard login), and the signed-in admin UI uses the existing DCC authentication session and narrow database RPCs. Live mode does not read/write the browser demo store. Public submission, return-link verification, idempotency, rate limiting and admin access are covered by additional automated tests. The function and migrations have not been deployed to the live Supabase project.
 
 See [staged live-mode setup](documentation/letter-requests-backend.md#staged-live-mode-integration-test-only) for the test project, challenge keys, deployment and numbering requirements.
+
+
+## Workspace regression QA
+
+The `qa-testing` branch adds automated regression coverage for previous DCC features (authentication, Document Register, Activity Log, collaboration, reporting, export and access control) and reruns the letter request tests. See [Workspace QA](documentation/workspace-qa.md) for scope, test commands, and isolated bug fixes. Test fixtures do not use live Supabase credentials or records.

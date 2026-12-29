@@ -26,11 +26,15 @@ function clearLive(){
  presenceCallback?.([]);
 }
 async function load(){
- if(!ready)return;
+ if(!ready||!user)return false;
+ const generation=connectionSerial,actor=user.id;
  const {data,error}=await client.from("dcc_records").select("id,kind,payload,version,created_by,updated_by,created_at,updated_at").order("updated_at",{ascending:false});
- if(error){status("error",error.message);return;}
+ // A response from an old login must never repopulate a signed-out or
+ // subsequently signed-in account's workspace cache.
+ if(generation!==connectionSerial||!ready||user?.id!==actor)return false;
+ if(error){status("error",error.message);return false;}
  rows=new Map(data.map(r=>[r.id,r]));
- emit();status("ready");
+ emit();status("ready");return true;
 }
 // Re-fetch authoritative rows after each database change, rather than trusting client-supplied content.
 function scheduleLoad(){
@@ -57,6 +61,7 @@ async function connect(){
  const token=++connectionSerial;let result;
  try{
    const auth=await client.auth.getUser();
+   if(token!==connectionSerial)return;
    if(auth.error||!auth.data.user){clearLive();status("signed_out");return;}
    const person=auth.data.user;
    result=await client.from("dcc_members").select("user_id,display_name,username").order("added_at");
@@ -77,10 +82,9 @@ async function connect(){
      ready=false;status("onboarding");return;
    }
    ready=true;status("loading");
-   await load();
-   if(token!==connectionSerial)return;
+   if(!await load()||token!==connectionSerial)return;
    await observe();
- }catch(err){ready=false;status("error",err.message||String(err));}
+ }catch(err){if(token!==connectionSerial)return;ready=false;status("error",err.message||String(err));}
 }
 async function start(handlers){
  watch=handlers.onData;notice=handlers.onStatus;presenceCallback=handlers.onPresence;
@@ -229,3 +233,4 @@ function setEditing(id){
 }
 window.DCCCloud={configured,start,signIn,signInWithGoogle,signOut,finishSetup,updateUsername,updatePassword,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user,getRequestClient:()=>ready&&user?client:null};
 })();
+

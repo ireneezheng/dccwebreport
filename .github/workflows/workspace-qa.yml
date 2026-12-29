@@ -1,0 +1,83 @@
+name: DCC Workspace regression tests
+on:
+  push:
+    branches: [qa-testing]
+  pull_request:
+    branches: [qa-testing]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test authentication, collaboration, reporting and Edge Function
+        run: node --test tests/workspace/js/*.test.cjs
+
+  database-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: workspace_qa
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d workspace_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Exercise actual DCC SQL schema and concurrent edits
+        env:
+          DCC_QA_DATABASE_URL: postgresql://postgres:local_test_only@127.0.0.1:55433/workspace_qa
+          DCC_DISPOSABLE_TEST_DATABASE: 'yes'
+        run: bash tests/workspace/sql/run.sh
+
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated browser runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dcc-qa-browser" --no-audit --no-fund --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/dcc-qa-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test dashboard in Chromium (mocked cloud)
+        run: |
+          NODE_PATH="$RUNNER_TEMP/dcc-qa-browser/node_modules" node tests/workspace/js/browser.cjs
+
+  export-file-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install the same export library versions as the website
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dcc-qa-exports" --no-audit --no-fund --no-package-lock pptxgenjs@3.12.0 https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+      - name: Generate and reopen XLSX and PPTX using synthetic data
+        run: |
+          NODE_PATH="$RUNNER_TEMP/dcc-qa-exports/node_modules" node tests/workspace/js/export-files.cjs
