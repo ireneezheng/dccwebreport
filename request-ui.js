@@ -165,8 +165,19 @@ function mountPublic(root){
     else confirmation(requestReturn(id.toUpperCase(),reason),true);
    }
   }catch(e){err.textContent=e.message;if(live()){challenge="";try{window.turnstile?.reset(widget)}catch{}}}
-  finally{setFormPending(false)}
+  finally{setFormPending(false);handleReturnFragment()}
  }
+ // Opening a return link in a tab that is already on request.html is a
+ // same-document hash navigation. Read the new token and clear it, too.
+ function handleReturnFragment(){
+  if(!live()||pending)return;
+  const next=new URLSearchParams(location.hash.slice(1));
+  if(!next.has("return")&&!next.has("token"))return;
+  prefill=next.get("return")||"";returnToken=next.get("token")||"";tab="return";
+  try{history.replaceState(null,"",location.pathname+location.search)}catch{}
+  render();
+ }
+ window.addEventListener("hashchange",handleReturnFragment);
  render();
 }
 function mountAdmin(container,opts={}){

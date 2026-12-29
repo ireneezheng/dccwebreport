@@ -62,6 +62,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   assert.equal(calls[0].action,"submit");assert.match(calls[0].requestKey,/^[0-9a-f-]{36}$/);
   assert.equal(await lp.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v1")),null);
   await lp.goto(base+"request.html#return="+ID+"&token="+TOKEN);
+  await lp.waitForFunction(()=>location.hash==="");
   assert.equal(new URL(lp.url()).hash,"");
   await lp.getByLabel("Reason for returning the number").fill("Mock return");await lp.getByRole("checkbox").check();
   await lp.getByRole("button",{name:"Submit return request"}).click();await lp.getByRole("heading",{name:"Return requested",exact:true}).waitFor();
