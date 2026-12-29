@@ -18,3 +18,7 @@ HTML, CSS, JavaScript, serta Supabase (Authentication dan PostgreSQL).
 Melanjutkan pengujian login kedua akun, penyimpanan dan pengeditan dokumen, sinkronisasi data antarpengguna, serta keamanan akses database.
 
 > Website ini masih dalam pengembangan dan belum dinyatakan siap digunakan untuk dokumen internal yang sensitif.
+
+## Pengujian otomatis
+
+GitHub Actions menjalankan pengujian unit, database PostgreSQL terisolasi, browser Chromium, dan file ekspor Excel/PowerPoint. Pengujian menggunakan data sintetis dan autentikasi simulasi, bukan database Supabase live. Lihat [dokumentasi QA](documentation/workspace-qa.md).

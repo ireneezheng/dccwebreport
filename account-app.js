@@ -7,7 +7,7 @@ const cloud=window.DCCCloud, $=s=>document.querySelector(s), $all=s=>[...documen
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Jakarta"});
 const fmt=v=>v?String(v).slice(0,10).split("-").reverse().join("-"):"—";
-const iso=v=>{if(!v||!String(v).trim())return"";if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;const m=String(v).trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);if(!m)return null;const s=m[3]+"-"+m[2]+"-"+m[1];return !Number.isNaN(Date.parse(s))&&new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s?s:null};
+const iso=v=>{const raw=String(v??"").trim();if(!raw)return"";let s=raw;if(!/^\d{4}-\d{2}-\d{2}$/.test(raw)){const m=raw.match(/^(\d{2})-(\d{2})-(\d{4})$/);if(!m)return null;s=m[3]+"-"+m[2]+"-"+m[1]}return !Number.isNaN(Date.parse(s))&&new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s?s:null};
 const shift=(s,n)=>new Date(Date.parse(s+"T00:00:00Z")+n*864e5).toISOString().slice(0,10);
 const sunday=s=>shift(s,-new Date(s+"T00:00:00Z").getUTCDay());
 const num=v=>Number(v||0).toLocaleString("en-US"), act=(id,label,cls="")=>'<button type="button" class="'+cls+'" data-action="'+esc(id)+'">'+label+"</button>";
