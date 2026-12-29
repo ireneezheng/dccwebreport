@@ -2,7 +2,7 @@
 (()=>{"use strict";
 const API=window.DCCRequestAPI;
 const live=()=>API?.mode()==="live";
-const KEY="dcc-request-ui-preview-v1";
+const KEY="dcc-request-ui-preview-v2";
 const STATUSES=["Pending Approval","Reserved","Issued","Return Requested","Available","Rejected"];
 const STATES={"Pending Approval":"pending","Reserved":"reserved","Issued":"issued","Return Requested":"return","Available":"available","Rejected":"rejected"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -14,12 +14,14 @@ const pill=s=>'<span class="req-pill '+(STATES[s]||"")+'">'+esc(s)+'</span>';
 const required='<span class="req-required" aria-label="required">*</span>';
 const demoDisclaimer='<div class="req-preview" role="note"><b>UI preview only</b> · Sample data and demo numbers are stored in this browser. Do not enter real confidential information. No requests are sent to DCC yet.</div>';
 const disclaimer=()=>live()?'<div class="notice"><b>DCC request service</b> · Requests are processed in the configured Supabase environment.</div>':demoDisclaimer;
-const demoNumber=(seq,year)=>"DEMO-"+String(seq).padStart(4,"0")+"/"+year;
+const romanMonths=["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+const normalizeCode=value=>String(value??"").trim().toUpperCase();
+const demoNumber=(seq,code,date)=>"DEMO-SLK-KTG1-GEN-ST-LTR-"+code+"-"+date.slice(0,4)+"-"+romanMonths[Number(date.slice(5,7))-1]+"-"+seq;
 const makeId=()=>{let id;do{id="REQ-"+(globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now()).replace(/-/g,"").slice(0,12).toUpperCase()}while(read().some(r=>r.id===id));return id};
-const sampleDate="2026-12-28",sampleTime="2026-12-28T02:30:00.000Z";
+const sampleDate=today(),sampleTime=stamp();
 const event=(title,detail="",at=stamp())=>({title,detail,at});
 function sample(id,department,type,subject,status,seq=null,extra={}){
- const base={id:"REQ-DEMO-"+id,name:"Sample employee",department,type,subject,date:sampleDate,whatsapp:"",status,created:sampleTime,seq,year:2026,number:seq?demoNumber(seq,2026):"",history:[event("Request submitted","Sample employee",sampleTime)]};
+ const base={id:"REQ-DEMO-"+id,name:"Sample employee",department,type,subject,date:sampleDate,whatsapp:"",status,created:sampleTime,seq,year:Number(sampleDate.slice(0,4)),letterCode:seq?"GEN":"",number:seq?demoNumber(seq,"GEN",sampleDate):"",history:[event("Request submitted","Sample employee",sampleTime)]};
  if(seq)base.history.push(event("Number reserved",base.number+" · Demo DCC admin",sampleTime));
  if(status==="Issued")base.history.push(event("Document issued","Demo DCC admin",sampleTime));
  if(status==="Return Requested")base.history.push(event("Return requested","Number confirmed unused · Sample employee",sampleTime));
@@ -50,20 +52,22 @@ function change(id,mutate){
  if(!target)throw Error("Request not found.");
  mutate(target,records);write(records);return target;
 }
-const available=r=>live()?r.isAvailable===true:r.status==="Available"&&r.number&&!r.reusedBy;
+const available=r=>live()?r.isAvailable===true:r.status==="Available"&&r.number&&!r.reusedBy&&r.year===Number(today().slice(0,4));
 const activeNumber=r=>["Reserved","Issued","Return Requested"].includes(r.status)&&r.number;
-function reserve(id){
+function reserve(id,letterCode){
  return change(id,(r,records)=>{
   if(r.status!=="Pending Approval")throw Error("Only pending requests can be reserved.");
-  const year=Number(r.date.slice(0,4)),reusable=records.filter(x=>available(x)&&x.year===year&&!records.some(y=>y.id!==x.id&&activeNumber(y)&&y.number===x.number)).sort((a,b)=>a.seq-b.seq)[0];
+  const code=normalizeCode(letterCode);
+  if(!/^[A-Z0-9]{1,12}$/.test(code))throw Error("Enter a letter code of 1–12 letters or digits.");
+  const allocationDate=today(),year=Number(allocationDate.slice(0,4)),reusable=records.filter(x=>available(x)&&x.year===year&&!records.some(y=>y.id!==x.id&&activeNumber(y)&&y.year===year&&y.seq===x.seq)).sort((a,b)=>a.seq-b.seq)[0];
   if(reusable){
-   r.seq=reusable.seq;r.year=year;r.number=reusable.number;reusable.reusedBy=r.id;
-   reusable.history.push(event("Number reused","Reassigned to "+r.id+" · Demo DCC admin"));
+   r.seq=reusable.seq;r.year=year;r.number=demoNumber(r.seq,code,allocationDate);reusable.reusedBy=r.id;
+   reusable.history.push(event("Number reused",reusable.number+" → "+r.number+" · Reassigned to "+r.id+" · Demo DCC admin"));
   }else{
    r.seq=Math.max(0,...records.filter(x=>x.year===year).map(x=>Number(x.seq)||0))+1;
-   r.year=year;r.number=demoNumber(r.seq,year);
+   r.year=year;r.number=demoNumber(r.seq,code,allocationDate);
   }
-  r.status="Reserved";r.history.push(event("Number reserved",r.number+(reusable?" · Reused from "+reusable.id:"")+" · Demo DCC admin"));
+  r.letterCode=code;r.allocatedAt=stamp();r.status="Reserved";r.history.push(event("Number reserved",r.number+(reusable?" · Reused from "+reusable.id:"")+" · Demo DCC admin"));
  });
 }
 function issued(id){return change(id,r=>{if(r.status!=="Reserved")throw Error("Only reserved numbers may be issued.");r.status="Issued";r.history.push(event("Document issued","Demo DCC admin"))})}
@@ -214,7 +218,7 @@ function mountAdmin(container,opts={}){
  function list(records){return records.length?records.map(r=>'<button type="button" class="req-list-item" data-req-select="'+esc(r.id)+'" aria-pressed="'+(state.selected===r.id)+'"><span><span class="req-list-subject">'+esc(r.subject)+'</span><span class="req-list-meta">'+esc(r.department)+' · '+esc(r.type)+' · '+fmt(r.date)+'</span><span class="req-list-id">'+esc(r.id)+(r.number?" · "+esc(r.number):"")+'</span></span><span>'+pill(r.reusedBy?"Available":r.status)+(r.reusedBy?'<span class="req-list-id">Reused</span>':'<span class="req-chevron" aria-hidden="true">›</span>')+'</span></button>').join(""):'<div class="req-empty">No requests match this filter.</div>'}
  function detail(r){
   if(!r)return '<div class="req-card req-empty">Select a request to review its details.</div>';
-  const items=[["Requester",r.name],["Department",r.department],["Letter type",r.type],["Letter date",fmt(r.date)],["WhatsApp",r.whatsapp||"Not provided (sample)"],["Submitted",time(r.created)]];
+  const items=[["Requester",r.name],["Department",r.department],["Letter type",r.type],...(r.letterCode?[["Letter code",r.letterCode]]:[]),["Letter date",fmt(r.date)],...(r.allocatedAt?[["Number reserved",time(r.allocatedAt)]]:[]),["WhatsApp",r.whatsapp||"Not provided (sample)"],["Submitted",time(r.created)]];
   const status=r.status,showMessage=["Reserved","Issued","Return Requested","Rejected"].includes(status),msg=noteFor(r);
   let actions="";
   if(status==="Pending Approval")actions='<button class="req-button req-danger" type="button" data-req-action="reject">Reject request</button><button class="req-button req-primary" type="button" data-req-action="reserve">Approve &amp; reserve</button>';
@@ -260,13 +264,13 @@ function mountAdmin(container,opts={}){
  function showNotice(s){state.notice=s;const p=root.querySelector("#req-admin-notice");if(p)p.textContent=s}
  function confirmAction(title,text,action,opts={}){
   const d=document.createElement("dialog");d.className="req-dialog";d.setAttribute("aria-label",title);
-  d.innerHTML='<div class="between"><h2>'+esc(title)+'</h2><button type="button" class="req-button" data-cancel aria-label="Close">✕</button></div><p>'+esc(text)+'</p><form class="req-form">'+(opts.reason?'<label>Reason '+required+'<textarea name="reason" required maxlength="400" rows="3"></textarea></label>':"")+(opts.confirm?'<label class="req-check"><input type="checkbox" name="confirmed" required><span>'+esc(opts.confirm)+'</span></label>':"")+'<div class="req-alert" role="alert"></div><div class="req-actions"><button type="button" class="req-button" data-cancel>Cancel</button><button class="req-button req-primary" type="submit">'+esc(opts.label||"Confirm")+'</button></div></form>';
+  d.innerHTML='<div class="between"><h2>'+esc(title)+'</h2><button type="button" class="req-button" data-cancel aria-label="Close">✕</button></div><p>'+esc(text)+'</p><form class="req-form">'+(opts.code?'<label>Letter code '+required+'<input name="letterCode" required maxlength="12" pattern="[A-Za-z0-9]{1,12}" placeholder="e.g. GOV or GEN" autocomplete="off"></label>':"")+(opts.reason?'<label>Reason '+required+'<textarea name="reason" required maxlength="400" rows="3"></textarea></label>':"")+(opts.confirm?'<label class="req-check"><input type="checkbox" name="confirmed" required><span>'+esc(opts.confirm)+'</span></label>':"")+'<div class="req-alert" role="alert"></div><div class="req-actions"><button type="button" class="req-button" data-cancel>Cancel</button><button class="req-button req-primary" type="submit">'+esc(opts.label||"Confirm")+'</button></div></form>';
   document.body.appendChild(d);dialogOpen=true;
   d.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>d.close());
   d.addEventListener("cancel",e=>{if(d.querySelector('[type="submit"]')?.disabled)e.preventDefault()});
   d.addEventListener("close",()=>{dialogOpen=false;d.remove()},{once:true});
   d.querySelector("form").onsubmit=async e=>{e.preventDefault();const form=e.target,submit=form.querySelector('[type="submit"]');if(submit.disabled)return;submit.disabled=true;
-   try{const v=Object.fromEntries(new FormData(form));if(opts.reason&&!v.reason.trim())throw Error("Enter a reason.");d.querySelectorAll("[data-cancel]").forEach(b=>b.disabled=true);await action(v);d.close()}
+   try{const v=Object.fromEntries(new FormData(form));if(opts.reason&&!v.reason.trim())throw Error("Enter a reason.");if(opts.code){v.letterCode=normalizeCode(v.letterCode);if(!/^[A-Z0-9]{1,12}$/.test(v.letterCode))throw Error("Enter a letter code of 1–12 letters or digits.");}d.querySelectorAll("[data-cancel]").forEach(b=>b.disabled=true);await action(v);d.close()}
    catch(err){d.querySelector(".req-alert").textContent=err.message;submit.disabled=false;d.querySelectorAll("[data-cancel]").forEach(b=>b.disabled=false)}
   };
   d.showModal();
@@ -279,7 +283,7 @@ function mountAdmin(container,opts={}){
  async function act(cmd){
   const r=isLive?detailLive:byId(state.selected);if(!r||r.id!==state.selected)return;
   try{
-   if(cmd==="reserve")confirmAction("Approve & reserve","Reserve "+(isLive?"an official":"a demo")+" letter number for this request. An available number will be reused first.",()=>mutate("reserve",r,{},()=>reserve(r.id),"Reservation created. Review the WhatsApp draft."),{label:"Reserve number"});
+   if(cmd==="reserve")confirmAction("Approve & reserve","Enter the letter code. The approval year and Roman month are assigned automatically; an eligible returned sequence from the same year is reused first.",v=>mutate("reserve",r,{p_letter_code:v.letterCode},()=>reserve(r.id,v.letterCode),"Reservation created. Review the WhatsApp draft."),{code:true,label:"Reserve number"});
    if(cmd==="issue")confirmAction("Mark document as issued","Only mark as issued once the reserved number has actually been used on an official letter. Issued numbers cannot be reused.",()=>mutate("issue",r,{p_confirm_used:true},()=>issued(r.id),"Marked as issued."),{confirm:"I confirm the letter number has been used officially.",label:"Mark as issued"});
    if(cmd==="reject")confirmAction("Reject request","Provide a reason to include in the WhatsApp reply.",v=>mutate("reject",r,{p_reason:v.reason.trim()},()=>rejectRequest(r.id,v.reason.trim()),"Rejection recorded. A WhatsApp draft is ready."),{reason:true,label:"Reject request"});
    if(cmd==="release")confirmAction("Release reserved number","This will make the number eligible for reuse. The original request and its audit history remain visible.",()=>mutate("release",r,{p_confirm_unused:true},()=>release(r.id),"Number released."),{confirm:"I have verified that this number has never been used on an official letter.",label:"Release number"});

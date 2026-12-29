@@ -45,3 +45,7 @@ See [staged live-mode setup](documentation/letter-requests-backend.md#staged-liv
 ## Workspace regression QA
 
 The `qa-testing` branch adds automated regression coverage for previous DCC features (authentication, Document Register, Activity Log, collaboration, reporting, export and access control) and reruns the letter request tests. See [Workspace QA](documentation/workspace-qa.md) for scope, test commands, and isolated bug fixes. Test fixtures do not use live Supabase credentials or records.
+
+## Annual letter number format
+
+The new staging migration [letter-requests-format.sql](supabase/letter-requests-format.sql) adds administrator-selected letter code, server approval year/month in WIB (Roman month), a shared annual counter, and same-year sequence reuse with historical number snapshots. Apply after the initial staging bootstrap/public migration, only before any numbers have been allocated. See the [numbering setup guide](documentation/letter-requests-backend.md#current-annual-numbering-format).

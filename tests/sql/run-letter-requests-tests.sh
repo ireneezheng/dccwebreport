@@ -16,6 +16,19 @@ psql_safe -f supabase/letter-requests.sql
 psql_safe -f tests/sql/letter-requests-test.sql
 psql_safe -f supabase/letter-requests-public.sql
 psql_safe -f tests/sql/letter-requests-public-test.sql
+# Mimic the exact unused Step 5 staging series before applying the new format.
+psql_safe -c "insert into public.dcc_letter_number_series(series_year,prefix,suffix,pad_width,next_sequence,enabled) values (2026,'TEST-','/DCC/2026',4,1,true),(2027,'TEST-','/DCC/2027',4,1,true);"
+psql_safe -f supabase/letter-requests-format.sql
+psql_safe <<'SQL'
+do $$ begin
+  if (select count(*) from public.dcc_letter_number_series where series_year in (2026,2027)
+      and prefix='TEST-SLK-KTG1-GEN-ST-LTR-' and suffix='' and pad_width=1 and next_sequence=1 and enabled)<>2 then
+    raise exception 'FAIL: unused staging series was not upgraded safely';
+  end if;
+end $$;
+delete from public.dcc_letter_number_series where series_year in (2026,2027);
+SQL
+psql_safe -f tests/sql/letter-requests-format-test.sql
 
 # A real concurrent test: two authenticated admins, separate sessions,
 # overlapping transactions. First transaction holds its series lock briefly.
@@ -27,7 +40,7 @@ insert into public.dcc_members(user_id,display_name) values
   ('20000000-0000-0000-0000-000000000002','Concurrent admin 2');
 insert into public.dcc_letter_admins(user_id) select user_id from public.dcc_members;
 insert into public.dcc_letter_number_series(series_year,prefix,suffix,pad_width,next_sequence,enabled)
-  values (2098,'CONCURRENT-','/2098',4,1,true);
+  values (extract(year from (statement_timestamp() at time zone 'Asia/Jakarta'))::integer,'TEST-SLK-KTG1-GEN-ST-LTR-','',1,1,true);
 SQL
 submit() {
   psql_safe -qAt -c "select public.dcc_letter_submit('Test','Test','Letter','Concurrent test','2098-01-01','6281200000000');"
@@ -38,7 +51,7 @@ reserve() {
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','$admin_id',true);
-select letter_number from public.dcc_letter_reserve('$request_id'::uuid);
+select letter_number from public.dcc_letter_reserve('$request_id'::uuid,case when '$admin_id' like '%001' then 'GOV' else 'GEN' end);
 select pg_sleep($hold_seconds);
 commit;
 SQL
@@ -58,13 +71,15 @@ psql_safe <<'SQL'
 do $$
 begin
   if (select count(*) from public.dcc_letter_requests r join public.dcc_letter_numbers n on n.id=r.number_id
-      where n.series_year=2098 and r.status='Reserved')<>2 then
+      where n.series_year=extract(year from (statement_timestamp() at time zone 'Asia/Jakarta'))::integer and r.status='Reserved')<>2 then
     raise exception 'FAIL: concurrent reservations did not both succeed';
   end if;
   if (select count(distinct n.letter_number) from public.dcc_letter_requests r join public.dcc_letter_numbers n on n.id=r.number_id
-      where n.series_year=2098 and r.status='Reserved')<>2 then
+      where n.series_year=extract(year from (statement_timestamp() at time zone 'Asia/Jakarta'))::integer and r.status='Reserved')<>2 then
     raise exception 'FAIL: concurrent reservation allocated duplicate numbers';
   end if;
+  if (select count(distinct n.sequence_no) from public.dcc_letter_requests r join public.dcc_letter_numbers n on n.id=r.number_id
+      where r.status='Reserved')<>2 then raise exception 'FAIL: concurrent category changes duplicated sequence'; end if;
 end $$;
 SQL
 

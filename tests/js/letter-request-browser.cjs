@@ -16,6 +16,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
  try{
   const demo=await browser.newContext({viewport:{width:1280,height:900}});
   const dp=await demo.newPage(),da=await demo.newPage();
+  await dp.clock.setFixedTime(new Date("2026-11-29T07:00:00Z"));await da.clock.setFixedTime(new Date("2026-11-29T07:00:00Z"));
   await dp.goto(base+"request.html");await da.goto(base+"request-admin.html");
   const fill=async(page,subject)=>{
    await page.getByLabel("Full name").fill("Mock employee");
@@ -30,8 +31,9 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await fill(dp,"Demo browser check");
   await da.getByRole("button",{name:/Demo browser check/}).click();
   await da.getByRole("button",{name:"Approve & reserve"}).click();
+  await da.getByLabel("Letter code").fill("gov");
   await da.getByRole("button",{name:"Reserve number",exact:true}).click();
-  assert.match(await da.locator(".req-number-box strong").innerText(),/^DEMO-/);
+  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GOV-2026-XI-4");
   const demoReturn=await da.getByRole("link",{name:/Return form/}).getAttribute("href");
   await dp.goto(demoReturn);await dp.getByLabel("Reason for returning the number").fill("Cancelled");
   await dp.getByRole("checkbox").check();await dp.getByRole("button",{name:"Submit return request"}).click();
@@ -39,6 +41,16 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await da.getByRole("button",{name:"Approve release"}).click();
   await da.getByRole("checkbox").check();await da.getByRole("button",{name:"Release number",exact:true}).click();
   assert.match(await da.locator(".req-number-box").innerText(),/available for reuse/);
+  // Reuse across months and categories: same annual sequence, new rendering.
+  await dp.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));await da.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
+  await dp.goto(base+"request.html");await fill(dp,"Reused December request");
+  await da.getByRole("button",{name:/Reused December request/}).click();
+  await da.getByRole("button",{name:"Approve & reserve"}).click();
+  await da.getByLabel("Letter code").fill("GEN");
+  await da.getByRole("button",{name:"Reserve number",exact:true}).click();
+  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GEN-2026-XII-4");
+  await da.getByRole("button",{name:/Demo browser check/}).click();
+  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GOV-2026-XI-4");
   await dp.setViewportSize({width:390,height:844});await dp.goto(base+"request.html");
   assert.ok(await dp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await demo.close();console.log("PASS: demo employee/admin browser workflow and mobile width");
@@ -60,7 +72,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   });
   const lp=await live.newPage();await lp.goto(base+"request.html");await fill(lp,"Live mock");
   assert.equal(calls[0].action,"submit");assert.match(calls[0].requestKey,/^[0-9a-f-]{36}$/);
-  assert.equal(await lp.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v1")),null);
+  assert.equal(await lp.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v2")),null);
   await lp.goto(base+"request.html#return="+ID+"&token="+TOKEN);
   await lp.waitForFunction(()=>location.hash==="");
   assert.equal(new URL(lp.url()).hash,"");
@@ -74,17 +86,17 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
    const client={rpc:async(name,args)=>{
     if(name==="dcc_letter_admin_queue")return {data:[row]};
     if(name==="dcc_letter_admin_detail")return {data:{...row,return_token:row.status==="Reserved"?token:null,history:[]}};
-    if(name==="dcc_letter_reserve"){row={...row,status:"Reserved",letter_number:"TEST-0001/2026"};return {data:[{request_id:id}]}};
+    if(name==="dcc_letter_reserve"){if(args.p_letter_code!=="GOV")return {error:{message:"Letter code missing"}};row={...row,status:"Reserved",letter_number:"TEST-SLK-KTG1-GEN-ST-LTR-GOV-2026-XII-1",letter_code:"GOV"};return {data:[{request_id:id}]}};
     return {error:{message:"Unexpected RPC"}};
    }};
    window.DCCCloud={getUser:()=>({id:"mock-admin"}),isReady:()=>true,getRequestClient:()=>client};
    window.DCCRequests.mountAdmin(document.querySelector("#request-admin-root"));
   },{id:ID,token:TOKEN});
-  await la.getByRole("button",{name:"Approve & reserve"}).click();await la.getByRole("button",{name:"Reserve number",exact:true}).click();
+  await la.getByRole("button",{name:"Approve & reserve"}).click();await la.getByLabel("Letter code").fill("GOV");await la.getByRole("button",{name:"Reserve number",exact:true}).click();
   await la.getByRole("link",{name:/Return form/}).waitFor();
-  assert.equal(await la.locator(".req-number-box strong").innerText(),"TEST-0001/2026");
+  assert.equal(await la.locator(".req-number-box strong").innerText(),"TEST-SLK-KTG1-GEN-ST-LTR-GOV-2026-XII-1");
   assert.match(await la.locator("#req-msg").inputValue(),new RegExp("token="+TOKEN));
-  assert.equal(await la.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v1")),null);
+  assert.equal(await la.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v2")),null);
   // An authorization failure must never populate the demo queue.
   await la.evaluate(()=>{
    window.DCCCloud={getUser:()=>({id:"mock-member"}),isReady:()=>true,getRequestClient:()=>({rpc:async()=>({error:{message:"Letter request administrator access required"}})})};

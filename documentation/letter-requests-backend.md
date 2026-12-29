@@ -2,11 +2,21 @@
 
 This is the staged backend and frontend integration for the DCC request module. The committed configuration remains **demo mode**; no live requests are submitted until test configuration is explicitly enabled. Do not enter confidential data in the preview.
 
+## Current annual numbering format
+
+After the initial schema and public migrations, apply **`supabase/letter-requests-format.sql`** once to the staging database. It refuses a nonempty number ledger; reconcile any prior allocations before migration. The staging bootstrap remains the initial four-migration installer, so fresh projects also need this additional migration.
+
+The administrator enters a required uppercase letter code (1–12 letters/digits, e.g. GOV or GEN) at Approve & reserve. The server determines the approval year and Roman month (I–XII) in Asia/Jakarta (WIB), not the requested letter date. The annual counter is shared across all categories and months. It is not reset by month or code. For a same-year unused returned sequence, the new number is rendered using the new approval month and chosen code; the old request's allocation snapshot and historical events retain the old full number. Never reuse a previous-year sequence in the current year. The sequence identity and active-holder uniqueness remain protected by the annual series lock and unique indexes. Public submitters do not decide the code.
+
+The format is `SLK-KTG1-GEN-ST-LTR-<CODE>-<YEAR>-<ROMAN_MONTH>-<SEQUENCE>`. Testing uses `TEST-SLK-KTG1-GEN-ST-LTR-` as the prefix. In the existing staging project the migration converts only the known Step 5 synthetic series, preserving next_sequence and enabled. No real number or production sequence is seeded. Production series configuration must explicitly use the official prefix, empty suffix, pad_width=1 and a reconciled starting sequence.
+
+The old first-stage schema and its regression suite remain for migration verification. The current admin RPC is `dcc_letter_reserve(uuid,text)`; the older one-argument RPC is removed.
+
 ## Schema and access
 
 - `dcc_letter_requests`: employee request records and workflow state.
 - `dcc_letter_number_series`: explicit official numbering configuration, by letter year.
-- `dcc_letter_numbers`: immutable-by-API ledger of generated numbers, globally unique within the request engine (case-insensitive).
+- `dcc_letter_numbers`: ledger of annual sequence identities and latest rendered numbers, globally unique within the request engine (case-insensitive).
 - `dcc_letter_request_history`: timestamped submissions and state transitions, including admin attribution and number reuse.
 - `dcc_letter_admins`: opt-in authorization for DCC members who may approve, reject, issue, or release numbers. Existing invited members are not automatically granted this role.
 
@@ -24,15 +34,15 @@ The migration grants admin read access through RLS and mutations through narrow 
 | Return Requested | Admin confirms non-use | Available (historical allocation released) |
 | Return Requested | Admin declines return | Reserved |
 
-A newly approved request uses the lowest eligible released number for the same year before generating a new one. The original released request remains in the history and a Reused event links it to the new request. Its historical status stays Available; compute the **current available pool** from ledger numbers that lack a Reserved, Issued, or Return Requested holder, not solely from historical request status.
+A newly approved request uses the lowest eligible released sequence for the approval year before generating a new one. Its code and Roman month are recalculated. The original released request retains its own immutable number snapshot and a Reused event links both renderings to the new request. Its historical status stays Available; compute the **current available pool** from ledger numbers that lack a Reserved, Issued, or Return Requested holder, not solely from historical request status.
 
-A row lock on the year/series serializes reservation and release. A partial unique index independently ensures a ledger number has only one active holder. The globally unique normalized number index prevents duplicate ledger numbers across years. The engine also skips numbers already present in Document Register and refuses to release numbers found there. The existing Document Register writes do not yet share the reservation transaction; enforcing a cross-module linkage/locking protocol is a future integration task. Do not issue numbers independently from the register and request module until this is resolved.
+A row lock on the year/series serializes reservation and release. A partial unique index independently ensures a ledger number has only one active holder. The globally unique normalized number index prevents duplicate ledger numbers across years. The engine also skips annual sequences already present in Document Register, including a different letter code or month, and refuses to release such sequences. The existing Document Register writes do not yet share the reservation transaction; enforcing a cross-module linkage/locking protocol is a future integration task. Do not issue numbers independently from the register and request module until this is resolved.
 
 ## Staged setup
 
 1. Create a **test Supabase project** and apply the existing `supabase/schema.sql` first.
-2. Review and apply `supabase/letter-requests.sql` and then `supabase/letter-requests-public.sql` to the test project.
-3. Choose the actual official numbering format, numbering series boundaries, and starting sequence with DCC. The current implementation supports **one independently numbered series per letter year** with a literal prefix, sequence padding, and suffix. If official rules require department- or letter-type-specific sequences, extend the data model before enabling it.
+2. Review and apply `supabase/letter-requests.sql`, then `supabase/letter-requests-public.sql`, and then `supabase/letter-requests-format.sql` to the empty test project.
+3. Reconcile the official starting sequence and confirm the actual categories with DCC. There is **one yearly counter**, shared across codes and months. The admin chooses the code; the existing requested letter date is retained independently of the server approval date.
 4. With privileged SQL access only, explicitly add approved existing DCC member UUIDs to `public.dcc_letter_admins`. Example (replace placeholder before executing):
 
    ```sql
@@ -46,10 +56,10 @@ A row lock on the year/series serializes reservation and release. A partial uniq
    insert into public.dcc_letter_number_series
      (series_year, prefix, suffix, pad_width, next_sequence, enabled)
    values
-     (2027, 'CONFIRM_PREFIX', 'CONFIRM_SUFFIX', 4, 1, false);
+     (2027, 'TEST-SLK-KTG1-GEN-ST-LTR-', '', 1, 1, false);
    ```
 
-   Do not enable until DCC confirms the format and next sequence. Do not edit prefix/suffix/pad width after a ledger number has been generated without a controlled migration. This template is not an approved letter number format.
+   Do not enable until DCC confirms the format and next sequence. Do not change the prefix or counter after allocations have been generated without a controlled migration. Production requires the official prefix and reconciled next_sequence, rather than the staging example. This template is not an approved letter number format.
 
 6. Configure and deploy the staged public Edge Function on the **test** project using the steps below. It validates employee data, Cloudflare Turnstile challenges, exact allowed origins, request size and persistent rate limits. It uses server-only service credentials and returns the request ID rather than private details.
 7. Set the public request configuration to live only after test data, authorization and numbering are ready. The signed-in admin UI calls the admin RPCs through the existing DCC session. In live mode the request module never reads or writes its demo store; anonymous standalone admin preview is disabled. Existing Google and username/password login remain unchanged.
