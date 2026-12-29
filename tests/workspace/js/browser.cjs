@@ -90,7 +90,7 @@ const mock=String.raw`
   await dlg.getByLabel("Registration Date").fill("2026-02-31");await dlg.getByRole("button",{name:"Save document"}).click();
   await dlg.locator("#edit-error").filter({hasText:"Invalid registered date"}).waitFor();
   await dlg.getByLabel("Registration Date").fill("29-12-2026");
-  await dlg.getByLabel("Status",{exact:true}).selectOption("Approved");await dlg.getByLabel("Completion Date").fill("29-12-2026");
+  await dlg.locator('select[name="status"]').selectOption("Approved");await dlg.getByLabel("Completion Date").fill("29-12-2026");
   await dlg.getByRole("button",{name:"Save document"}).click();await dlg.waitFor({state:"hidden"});
   await p.getByRole("row").filter({hasText:"QA-002"}).waitFor();
   assert.equal(await p.evaluate(()=>window.__qaXss),undefined);
@@ -105,10 +105,10 @@ const mock=String.raw`
 
   await p.locator('[data-page="activities"]').click();
   await p.getByRole("button",{name:"+ Add activity",exact:true}).click();
-  await dlg.getByLabel("Work Date").fill("29-12-2026");await dlg.getByLabel("Activity Category").selectOption("Document Review");
+  await dlg.getByLabel("Work Date").fill("29-12-2026");await dlg.locator('select[name="type"]').selectOption("Document Review");
   await dlg.getByLabel("Quantity",{exact:true}).fill("-1");await dlg.getByLabel("Duration (minutes)").fill("20");await dlg.getByRole("button",{name:"Save activity"}).click();
   await dlg.locator("#edit-error").filter({hasText:"non-negative"}).waitFor();
-  await dlg.getByLabel("Quantity",{exact:true}).fill("4");await dlg.getByLabel("Status",{exact:true}).selectOption("Ongoing");
+  await dlg.getByLabel("Quantity",{exact:true}).fill("4");await dlg.locator('select[name="status"]').selectOption("Ongoing");
   await dlg.getByRole("button",{name:"Save activity"}).click();await dlg.waitFor({state:"hidden"});
   await p.locator("#dcc-filter").selectOption("Ongoing");assert.equal(await p.locator("tbody tr").count(),2);
   await p.locator('[data-page="reports"]').click();
