@@ -1,0 +1,133 @@
+// Browser regression tests against the actual account-app.js and HTML.
+// All authentication/database calls are mocked; no real Supabase calls.
+const {chromium}=require("playwright"),http=require("node:http"),fs=require("node:fs/promises"),path=require("node:path"),assert=require("node:assert/strict");
+const root=process.cwd(),mime={".html":"text/html",".js":"application/javascript",".css":"text/css",".json":"application/json"};
+const mock=String.raw`
+(()=>{
+ let user=null,handlers,seq=0;
+ const meta={version:1,created_at:"2026-12-29T00:00:00Z",updated_at:"2026-12-29T00:00:00Z",creator_name:"qa_editor",editor_name:"qa_editor"};
+ const d={documents:[
+   {id:"seed-document",docNo:"QA-001",title:"Seed procedure",category:"SOP / Procedure",direction:"Internal",revision:"00",status:"Draft",registered:"2026-12-28",due:"2026-12-20",_meta:meta},
+   {id:"old-document",docNo:"OLD-001",title:"November record",category:"Report",status:"Approved",registered:"2026-11-01",completed:"2026-11-03",_meta:meta}
+ ],activities:[
+   {id:"seed-activity",date:"2026-12-28",type:"Document Review",docNo:"QA-001",quantity:3,minutes:25,status:"Done",_meta:meta},
+   {id:"seed-ongoing",date:"2026-12-29",type:"Document Registration",docNo:"QA-001",quantity:2,minutes:10,status:"Ongoing",_meta:meta},
+   {id:"old-activity",date:"2026-11-29",type:"Document Review",quantity:7,minutes:70,status:"Done",_meta:meta}
+ ]};
+ const calls=[],audit={};window.__workspaceQA={data:d,calls};
+ const emit=()=>handlers.onData(structuredClone(d));
+ const state=(name)=>handlers.onStatus({state:name,user,displayName:user?"qa_editor":"",online:user?[{user_id:"qa",name:"qa_editor"}]:[]});
+ const signIn=()=>{user={id:"qa"};emit();state("ready")};
+ const arr=k=>k==="doc"?d.documents:d.activities;
+ window.DCCCloud={
+  getUser:()=>user,getName:()=>"qa_editor",isReady:()=>!!user,getRequestClient:()=>null,
+  start:async h=>{handlers=h;state("signed_out")},
+  signIn:async(u,p)=>{calls.push(["login",u]);if(u!=="qa_editor"||p!=="test-password")throw Error("Invalid username or password");signIn()},
+  signInWithGoogle:async()=>{calls.push(["google"]);signIn()},
+  signOut:async()=>{user=null;state("signed_out")},
+  setEditing:id=>{calls.push(["editing",id])},
+  save:async(k,rec,v)=>{
+   calls.push(["save",k,rec,v]);const a=arr(k),old=a.find(x=>x.id===rec.id);
+   if(old&&old._meta.version!==v)throw Error("This entry changed in another account.");
+   const id=rec.id||"record-"+(++seq),next={...rec,id,_meta:{...meta,version:old?old._meta.version+1:1}};
+   if(old)a[a.indexOf(old)]=next;else a.push(next);
+   audit[id]=[{action:old?"UPDATE":"INSERT",actor_name:"qa_editor",before_value:old||null,after_value:next,occurred_at:meta.updated_at}];
+   emit();return id
+  },
+  remove:async(k,id)=>{const a=arr(k);a.splice(a.findIndex(x=>x.id===id),1);emit()},
+  history:async(id)=>audit[id]||[{action:"INSERT",actor_name:"qa_editor",occurred_at:meta.updated_at}],
+  importBackup:async(x)=>{let saved=0,skipped=0;for(const [key,k] of [["documents","doc"],["activities","act"]])for(const record of x[key]){if(arr(k).some(r=>r.id===record.id)){skipped++;continue}arr(k).push({...record,_meta:meta});saved++;}emit();return {saved,skipped,errors:[]}},
+  updateUsername:async()=>{},updatePassword:async()=>{},reconnect:async()=>state("ready")
+ }
+})();
+`;
+(async()=>{
+ const server=http.createServer(async(req,res)=>{
+  const file=path.resolve(root,"."+new URL(req.url,"http://127.0.0.1").pathname);
+  if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return}
+  try{res.setHeader("Content-Type",mime[path.extname(file)]||"application/octet-stream");res.end(await fs.readFile(file))}catch{res.writeHead(404).end()}
+ });
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));const base="http://127.0.0.1:"+server.address().port+"/";
+ const browser=await chromium.launch({headless:true});
+ try{
+  const ctx=await browser.newContext({acceptDownloads:true,viewport:{width:1365,height:900}});
+  await ctx.route("**/*",r=>{
+   const u=new URL(r.request().url());
+   if(u.origin===new URL(base).origin){
+    if(u.pathname==="/collab.js")return r.fulfill({contentType:"application/javascript",body:mock});
+    if(u.pathname==="/supabase-loader.js")return r.fulfill({contentType:"application/javascript",body:""});
+    return r.continue();
+   }
+   return r.fulfill({contentType:"application/javascript",body:""});
+  });
+  const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
+  await p.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
+  await p.goto(base+"index.html");
+  await p.getByRole("heading",{name:"Welcome back"}).waitFor();
+  assert.equal(await p.locator('[data-page="documents"]').isDisabled(),true);
+  await p.getByRole("button",{name:"Continue with Google"}).click();
+  await p.getByRole("heading",{name:"Workspace overview"}).waitFor();
+  await p.getByRole("button",{name:"Sign out"}).click();
+  await p.getByRole("heading",{name:"Welcome back"}).waitFor();
+  await p.getByLabel("Username").fill("qa_editor");await p.getByLabel("Password",{exact:true}).fill("wrong-password");
+  await p.getByRole("button",{name:"Sign in",exact:true}).click();
+  await p.locator("#toast").filter({hasText:"Invalid username or password"}).waitFor();
+  await p.getByLabel("Password",{exact:true}).fill("test-password");await p.getByRole("button",{name:"Sign in",exact:true}).click();
+  await p.getByRole("heading",{name:"Workspace overview"}).waitFor();
+  const stat=async label=>p.locator(".stat").filter({hasText:label}).locator("strong").innerText();
+  assert.equal(await stat("Registered documents"),"2");assert.equal(await stat("Overdue documents"),"1");
+  await p.locator('[data-page="documents"]').click();
+  await p.locator("#dcc-search").fill("QA-001");assert.equal(await p.locator("tbody tr").count(),1);
+  await p.locator("#dcc-search").fill("");
+  await p.locator("#dcc-filter").selectOption("Approved");assert.equal(await p.locator("tbody tr").count(),1);
+  await p.locator("#dcc-filter").selectOption("");
+  await p.getByRole("button",{name:"+ Add document",exact:true}).click();
+  const dlg=p.locator("#dialog");await dlg.getByLabel("Document Number").fill(" qa-001 ");
+  await dlg.getByLabel("Title",{exact:true}).fill("Duplicate");
+  await dlg.getByRole("button",{name:"Save document"}).click();
+  await dlg.locator("#edit-error").filter({hasText:"already registered"}).waitFor();
+  await dlg.getByLabel("Document Number").fill("QA-002");await dlg.getByLabel("Title",{exact:true}).fill("<img src=x onerror=window.__qaXss=1>");
+  await dlg.getByLabel("Registration Date").fill("2026-02-31");await dlg.getByRole("button",{name:"Save document"}).click();
+  await dlg.locator("#edit-error").filter({hasText:"Invalid registered date"}).waitFor();
+  await dlg.getByLabel("Registration Date").fill("29-12-2026");
+  await dlg.locator('select[name="status"]').selectOption("Approved");await dlg.getByLabel("Completion Date").fill("29-12-2026");
+  await dlg.getByRole("button",{name:"Save document"}).click();await dlg.waitFor({state:"hidden"});
+  await p.getByRole("row").filter({hasText:"QA-002"}).waitFor();
+  assert.equal(await p.evaluate(()=>window.__qaXss),undefined);
+  const qaRow=p.getByRole("row").filter({hasText:"QA-002"});
+  await qaRow.getByRole("button",{name:"Edit",exact:true}).click();await dlg.getByLabel("Title",{exact:true}).fill("Updated QA procedure");
+  await dlg.getByRole("button",{name:"Save document"}).click();await dlg.waitFor({state:"hidden"});
+  await qaRow.getByRole("button",{name:"History",exact:true}).click();
+  await dlg.getByText("UPDATE · qa_editor",{exact:false}).waitFor();await dlg.locator('[data-action="close"]').click();
+  const csvPromise=p.waitForEvent("download");await p.getByRole("button",{name:"Export CSV",exact:true}).click();
+  const csv=await csvPromise;assert.equal(csv.suggestedFilename(),"DCC-Documents.csv");assert.match(await fs.readFile(await csv.path(),"utf8"),/QA-002/);
+  console.log("PASS: browser login options, overview, search/filter, document validation, safe text, edit history and CSV download");
+
+  await p.locator('[data-page="activities"]').click();
+  await p.getByRole("button",{name:"+ Add activity",exact:true}).click();
+  await dlg.getByLabel("Work Date").fill("29-12-2026");await dlg.locator('select[name="type"]').selectOption("Document Review");
+  await dlg.getByLabel("Quantity",{exact:true}).fill("-1");await dlg.getByLabel("Duration (minutes)").fill("20");await dlg.getByRole("button",{name:"Save activity"}).click();
+  await dlg.locator("#edit-error").filter({hasText:"non-negative"}).waitFor();
+  await dlg.getByLabel("Quantity",{exact:true}).fill("4");await dlg.locator('select[name="status"]').selectOption("Ongoing");
+  await dlg.getByRole("button",{name:"Save activity"}).click();await dlg.waitFor({state:"hidden"});
+  await p.locator("#dcc-filter").selectOption("Ongoing");assert.equal(await p.locator("tbody tr").count(),2);
+  await p.locator('[data-page="reports"]').click();
+  assert.equal(await stat("Documents registered"),"2");assert.equal(await stat("Documents completed"),"1");
+  assert.equal(await stat("Activity entries"),"3");assert.equal(await stat("Quantity incl. ongoing"),"9");assert.equal(await stat("Minutes logged"),"55");assert.equal(await stat("Ongoing entries"),"2");
+  await p.getByRole("button",{name:"Yearly",exact:true}).click();assert.equal(await stat("Quantity incl. ongoing"),"16");
+  await p.getByRole("button",{name:"Weekly",exact:true}).click();assert.match(await p.locator("#period-label").innerText(),/27-12-2026.*02-01-2027/);assert.equal(await stat("Quantity incl. ongoing"),"9");
+  await p.getByRole("button",{name:"Previous period"}).click();assert.equal(await stat("Quantity incl. ongoing"),"0");
+  await p.getByRole("button",{name:"Next period"}).click();assert.equal(await stat("Quantity incl. ongoing"),"9");
+  await p.getByRole("button",{name:"Data & Backup",exact:true}).click();
+  const backupPromise=p.waitForEvent("download");await dlg.getByRole("button",{name:"Download JSON backup"}).click();const backup=await backupPromise;
+  const parsed=JSON.parse(await fs.readFile(await backup.path(),"utf8"));assert.equal(parsed.documents.length,3);assert.equal(parsed.activities.length,4);
+  p.once("dialog",d=>d.accept());await p.locator("#backup-input").setInputFiles({name:"qa-import.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({documents:[{id:"seed-document",docNo:"QA-001"},{id:"imported",docNo:"QA-003",title:"Imported",registered:"2026-12-29",status:"Draft"}],activities:[]}))});
+  await p.locator("#toast").filter({hasText:"Imported 1 records, skipped 1"}).waitFor();
+  await p.locator('[data-page="documents"]').click();await p.getByRole("row").filter({hasText:"QA-003"}).waitFor();
+  await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.getByRole("button",{name:"Sign out"}).click();await p.getByRole("heading",{name:"Welcome back"}).waitFor();
+  assert.equal(await p.locator('[data-page="reports"]').isDisabled(),true);assert.deepEqual(errors,[]);
+  console.log("PASS: browser activity validation, weekly/monthly/yearly reports, backup/import, mobile layout and sign-out");
+  await ctx.close();
+ }finally{await browser.close();server.close()}
+})().catch(e=>{console.error(e);process.exit(1)});
