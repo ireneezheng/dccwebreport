@@ -24,5 +24,11 @@ Melanjutkan pengujian login kedua akun, penyimpanan dan pengeditan dokumen, sink
 
 - `request.html`: employee request and unused-number return form (no DCC login).
 - `request-admin.html`: standalone admin UI preview; the same UI is available in the signed-in workspace under **Requests**.
-- The preview uses sample records and a dedicated browser-only demo store; it deliberately does **not** write to Supabase or the live Document Register. Demo numbers are not official letter numbers. Submission, reservation, release, reuse and the WhatsApp draft are for UI testing only. Production number format, secure public submission, admin-only permissions, and transactional allocation/audit rules still require backend implementation. Do not enter confidential data.
+- The preview uses sample records and a dedicated browser-only demo store; it deliberately does **not** write to Supabase or the live Document Register. Demo numbers are not official letter numbers. Submission, reservation, release, reuse and the WhatsApp draft are for UI testing only. Production number format still needs DCC confirmation. The staged backend below is not yet deployed or connected to this UI. Do not enter confidential data.
 
+
+## Letter Number Request — staged database backend
+
+The additive migration `supabase/letter-requests.sql` implements the number ledger, request state transitions, separate admin role, return token, transactional reservation/reuse and audit events. No real numbering series or admin account is enabled by default. The existing UI preview remains demo-only.
+
+See [backend setup and testing](documentation/letter-requests-backend.md) for the migration steps, official numbering configuration, security boundaries, limitations, and disposable database test suite.
