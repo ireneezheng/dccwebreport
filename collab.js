@@ -28,12 +28,19 @@ function clearLive(){
 async function load(){
  if(!ready||!user)return false;
  const generation=connectionSerial,actor=user.id;
- const {data,error}=await client.from("dcc_records").select("id,kind,payload,version,created_by,updated_by,created_at,updated_at").order("updated_at",{ascending:false});
- // A response from an old login must never repopulate a signed-out or
- // subsequently signed-in account's workspace cache.
- if(generation!==connectionSerial||!ready||user?.id!==actor)return false;
- if(error){status("error",error.message);return false;}
- rows=new Map(data.map(r=>[r.id,r]));
+ const fetched=[];let cursor=null;
+ // PostgREST's default response limit must not hide older imported MDL rows.
+ while(true){
+   let query=client.from("dcc_records").select("id,kind,payload,version,created_by,updated_by,created_at,updated_at").order("id",{ascending:true}).limit(500);
+   if(cursor!==null)query=query.gt("id",cursor);
+   const {data,error}=await query;
+   if(generation!==connectionSerial||!ready||user?.id!==actor)return false;
+   if(error){status("error",error.message);return false;}
+   fetched.push(...data);
+   if(data.length<500)break;
+   const next=data.at(-1).id;if(cursor===next){status("error","Unable to paginate workspace records.");return false;}cursor=next;
+ }
+ rows=new Map(fetched.map(r=>[r.id,r]));
  emit();status("ready");return true;
 }
 // Re-fetch authoritative rows after each database change, rather than trusting client-supplied content.
@@ -212,6 +219,16 @@ async function history(id){
  if(error)throw error;
  return data.map(a=>({...a,actor_name:getName(a.actor_id)}));
 }
+async function importMDL(records,commit=false){
+ assertReady();const generation=connectionSerial,actor=user.id;
+ if(!Array.isArray(records)||records.length<1||records.length>500)throw Error("Import 1–500 rows.");
+ const {data,error}=await client.rpc("dcc_mdl_import_documents",{p_rows:records,p_commit:commit===true});
+ if(error)throw Error(error.code==="PGRST202"?"MDL import setup is not installed yet. Ask DCC to apply mdl-import.sql.":error.message);
+ if(generation!==connectionSerial||!ready||user?.id!==actor)throw Error("Your session changed. Reopen the workspace and check the register.");
+ if(!Array.isArray(data)||data.length!==records.length||data.some((r,i)=>r.index!==i||!["ready","imported","duplicate","invalid"].includes(r.status)))throw Error("The import result could not be confirmed. Check the register before retrying.");
+ if(commit)await load();
+ return data;
+}
 async function importBackup(backup){
  assertReady();
  if(!Array.isArray(backup.documents)||!Array.isArray(backup.activities))throw Error("JSON must include documents and activities arrays");
@@ -231,6 +248,7 @@ function setEditing(id){
  editedId=id||null;
  if(channel&&user)channel.track({user_id:user.id,editing:editedId,at:new Date().toISOString()}).catch(()=>{});
 }
-window.DCCCloud={configured,start,signIn,signInWithGoogle,signOut,finishSetup,updateUsername,updatePassword,save,remove,history,importBackup,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user,getRequestClient:()=>ready&&user?client:null};
+window.DCCCloud={configured,start,signIn,signInWithGoogle,signOut,finishSetup,updateUsername,updatePassword,save,remove,history,importBackup,importMDL,setEditing,refresh:load,reconnect:connect,getName,getMembers:()=>members,getRows:()=>rows,isReady:()=>ready,getUser:()=>user,getRequestClient:()=>ready&&user?client:null};
 })();
+
 

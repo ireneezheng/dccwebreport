@@ -5,6 +5,7 @@ Web workspace untuk **Document Control & Reporting** di PLTU KALTENG-1.
 ## Status
 
 - **Workspace:** Overview, Document Register (MDL), Activity Log, Reports, shared database, user attribution, edit history, username/password dan Google Sign-In.
+- **MDL import:** Excel/CSV mapping, dry-run duplicate/invalid preview, append-only merge, audit attribution and annual number high-water protection (requires MDL import migration).
 - **Letter Number Request:** form karyawan, approval, nomor surat tahunan, bulan Romawi sesuai tanggal approval WIB, reserve/issue, pengembalian nomor belum terpakai, reuse, audit history, dan pencatatan MDL atomik saat issued.
 - **Zoom Meeting Request:** form karyawan sederhana tanpa private status link, queue admin, alokasi akun Zoom dan conflict check, revisi jadwal oleh DCC, pembatalan, riwayat, dan input undangan Zoom manual.
 - **WhatsApp:** draft balasan yang direview dan dikirim manual oleh admin. Tidak ada pengiriman otomatis.
@@ -23,6 +24,7 @@ Jangan gunakan staging untuk dokumen atau data pribadi aktual. Jangan langsung m
 - [Production readiness checklist](documentation/production-readiness.md)
 - [Workspace QA](documentation/workspace-qa.md)
 - [Letter request setup dan test](documentation/letter-requests-backend.md)
+- [MDL Excel/CSV import](documentation/mdl-import.md)
 - [MDL integration](documentation/letter-request-mdl.md)
 - [Zoom request, admin revision dan manual invitation](documentation/zoom-requests-backend.md)
 

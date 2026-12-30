@@ -156,3 +156,28 @@ wait "$two"
 actual="$(psql_safe -qAt -c "select n.sequence_no from public.dcc_letter_requests r join public.dcc_letter_numbers n on n.id=r.number_id where r.id='$fourth'")"
 [[ "$actual" == "$((next_sequence+1))" ]] || { echo 'FAIL: cross-module sequence collision'; exit 1; }
 echo 'PASS: manual MDL write and concurrent approval use distinct annual sequences'
+
+
+# Additive MDL import, including transaction locking and sequence high-water.
+psql_safe -f supabase/mdl-import.sql
+psql_safe -f supabase/mdl-import.sql
+psql_safe -f tests/sql/mdl-import-test.sql
+# Two actual overlapping imports of the same historical document: one insert.
+import_same(){
+ psql_safe -qAt <<SQL
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','$1',true);
+select public.dcc_mdl_import_documents('[{"docNo":"QA-CONCURRENT-IMPORT","title":"QA","registered":"2026-12-29","category":"Other","direction":"Unspecified","status":"Draft"}]'::jsonb,true)->0->>'status';
+select pg_sleep($2);
+commit;
+SQL
+}
+import_same '20000000-0000-0000-0000-000000000001' 2 >"$tmp/import-one" & one=$!
+sleep .2
+import_same '20000000-0000-0000-0000-000000000002' 0 >"$tmp/import-two" & two=$!
+wait "$one";wait "$two"
+[[ "$(grep -h -c '^imported$' "$tmp/import-one" "$tmp/import-two" | awk '{s+=$1} END{print s}')" == 1 ]]
+[[ "$(grep -h -c '^duplicate$' "$tmp/import-one" "$tmp/import-two" | awk '{s+=$1} END{print s}')" == 1 ]]
+[[ "$(psql_safe -qAt -c "select count(*) from public.dcc_records where payload->>'docNo'='QA-CONCURRENT-IMPORT'")" == 1 ]]
+echo 'PASS: two overlapping MDL imports write exactly one document'

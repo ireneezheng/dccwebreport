@@ -4,6 +4,8 @@ on:
     branches: [request, qa-testing, main, "release/**"]
     paths:
       - 'supabase/letter-requests*.sql'
+      - 'supabase/mdl-import.sql'
+      - 'mdl-import.*'
       - 'supabase/zoom-requests.sql'
       - 'supabase/zoom-admin-revision.sql'
       - 'supabase/zoom-manual-meeting.sql'
@@ -22,6 +24,8 @@ on:
     branches: [request, qa-testing, main]
     paths:
       - 'supabase/letter-requests*.sql'
+      - 'supabase/mdl-import.sql'
+      - 'mdl-import.*'
       - 'supabase/zoom-requests.sql'
       - 'supabase/zoom-admin-revision.sql'
       - 'supabase/zoom-manual-meeting.sql'

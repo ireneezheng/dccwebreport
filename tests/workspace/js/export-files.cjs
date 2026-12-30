@@ -22,5 +22,17 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"dcc-export-qa-"));
   const xml=zipList.map(n=>execFileSync("unzip",["-p",pptx,n],{encoding:"utf8"})).join("\n");
   assert.ok(xml.includes("DOC-23")&&xml.includes("ACT-23")&&xml.includes("(9 out of 9)"));
   console.log("PASS: real XLSX and PPTX files reopen, all rows exported and totals/page counts verified");
+  const imp=require("../../../mdl-import.js"),bytes=fs.readFileSync(xlsx);
+  const opened=await imp.read({name:"annual.xlsx",size:bytes.length,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)},XLSX);
+  const prepared=imp.prepare(opened.rows("Document Register"),1);
+  const imported=imp.mapRows(prepared,imp.autoMap(prepared.headers));
+  assert.equal(imported.length,24);assert.equal(imported[0].record.registered,"2026-12-29");assert.equal(imported[0].error,"");
+  const wb=XLSX.utils.book_new(),sh=XLSX.utils.aoa_to_sheet([["No","Title","Registered","Rev"],["0001","Date cell",new Date("2026-12-29T00:00:00Z"),0]]);
+  sh.C2.z="m/d/yy";sh.D2.z="00";XLSX.utils.book_append_sheet(wb,sh,"MDL");
+  const actual=XLSX.write(wb,{type:"array",bookType:"xlsx"}),read=await imp.read({name:"date.xlsx",size:actual.byteLength,arrayBuffer:async()=>actual},XLSX);
+  const parsed=imp.prepare(read.rows("MDL"),1),row=imp.mapRows(parsed,imp.autoMap(parsed.headers))[0];
+  assert.equal(row.record.docNo,"0001");assert.equal(row.record.registered,"2026-12-29");assert.equal(row.record.revision,"00");assert.equal(row.error,"");
+  console.log("PASS: real exported MDL round-trip, Excel date cell and padded document/revision values");
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});
+

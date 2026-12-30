@@ -1,0 +1,11 @@
+#mdl-import-root {display:grid;gap:12px}
+#mdl-import-root h3 {margin:12px 0 4px;font-size:1rem}
+#mdl-import-root p {margin:4px 0 8px}
+#mdl-import-root input[type=file] {max-width:100%;width:100%}
+#mdl-import-root .mdl-table {max-height:310px;overflow:auto;border:1px solid #e1e7f0;border-radius:10px}
+#mdl-import-root .mdl-table table {min-width:520px}
+#mdl-import-root .mdl-table td {white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#mdl-import-root .mdl-table th {position:sticky;top:0}
+#mdl-import-root .mdl-ready,#mdl-import-root .mdl-imported {color:#08794e}
+#mdl-import-root .mdl-duplicate {color:#986411}
+#mdl-import-root .mdl-invalid {color:#a32b2b}
