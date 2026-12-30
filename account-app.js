@@ -23,6 +23,8 @@ const field=(title,key,value="",type="text",required=false)=>'<label>'+title+'<i
 const selectField=(title,key,items,value)=>'<label>'+title+'<select name="'+key+'">'+option(items,value)+"</select></label>";
 let data={documents:[],activities:[]},state="loading",message="",presence=[],activeUser=null,activeName="",page="overview",mode="monthly",anchor=today(),filter="",search="",editing=null,pendingSave=false,onlineState="";
 const dlg=$("#dialog");
+let requestPanel="letters",mdlSession=null;
+const releaseHeld=()=>{const r=window.DCC_REQUESTS_CONFIG;return !r||r.releasePending===true||r.mode==="disabled"||r.zoomMode==="disabled"};
 // Supabase redirects failed Google OAuth attempts back with errors in the
 // URL query or hash. Surface them instead of silently showing the login form.
 function oauthReturnError(){
@@ -77,8 +79,8 @@ function overview(){
 }
 function documents(){
  let a=data.documents.filter(d=>(!filter||d.status===filter||d.direction===filter)&&[d.docNo,d.title,d.owner,d.department,d.category].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.registered||"").localeCompare(a.registered||""));
- return'<section class="panel"><div class="between"><h2>Document Register</h2><span class="small">'+num(a.length)+' records</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search number, title, PIC..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All statuses / directions</option>'+option([...docStatuses,"Internal","Incoming","Outgoing"],filter)+'</select>'+act("csv-docs","Export CSV")+"</div>"+
- table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo),'<span class="title">'+esc(d.title)+"</span>",esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
+ return'<section class="panel"><div class="between"><h2>Document Register</h2><span class="small">'+num(a.length)+' records</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search number, title, PIC..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All statuses / directions</option>'+option([...docStatuses,"Internal","Incoming","Outgoing","Unspecified"],filter)+'</select>'+act("csv-docs","Export CSV")+"</div>"+
+ table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo)+(d.sourceRequestId?'<div class="small">Letter request</div>':""),'<span class="title">'+esc(d.title)+"</span>",esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
 }
 function activities(){
  let a=data.activities.filter(d=>inside(d.date)&&(!filter||d.type===filter||d.status===filter)&&[d.type,d.docNo,d.requestor,d.notes].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
@@ -93,19 +95,19 @@ function reports(){
 }
 function header(){
  const isReady=state==="ready",person=cloud.getUser(),onlineNames=presence.map(p=>p.name).filter(Boolean);
- $all("#nav button").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.page===page)});
+ $all("#nav button").forEach(n=>{const held=n.dataset.page==="requests"&&releaseHeld();n.hidden=held;n.style.display=held?"none":"";n.disabled=!isReady||held;n.classList.toggle("active",n.dataset.page===page)});
  $all("[data-mode]").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.mode===mode)});
  $("#period-prev").disabled=$("#period-next").disabled=!isReady;
- const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports"};
+ const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports",requests:"Incoming Requests"};
  $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="onboarding"?"Create your DCC account":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
- $("#page-subtitle").textContent=isReady?"Shared documents and work activity · real-time team workspace":"Invited members · equal access · shared secure records";
+ $("#page-subtitle").textContent=isReady?(page==="requests"?(requestPanel==="zoom"?(window.DCCZoom?.mode()==="live"?"Review Zoom meeting requests and manage scheduling accounts.":"Review demo Zoom meeting requests and scheduling conflicts."):"Review letter number requests and manage reservations."):"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
  const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
- $("#periodbar").style.display=isReady?"":"none";
+ $("#periodbar").style.display=isReady&&page!=="requests"?"":"none";
  $("#data-menu").disabled=!isReady;$("#data-menu").textContent="Data & Backup";
  $(".avatar").textContent=isReady?(activeName||"DCC").split(/\s+/).map(a=>a[0]).slice(0,2).join("").toUpperCase():"DCC";
  const root=$(".head-actions");let bar=$("#dcc-account-menu");if(!bar){bar=document.createElement("div");bar.id="dcc-account-menu";bar.className="member-header";root.insertBefore(bar,$(".avatar"))}
  bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("account-settings","My account")+act("sign-out","Sign out"):state==="onboarding"?act("sign-out","Sign out"):"";
- $("#heading-actions").innerHTML=!isReady?"":page==="documents"?act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary"):page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
+ $("#heading-actions").innerHTML=!isReady?"":page==="documents"?(releaseHeld()?"":act("mdl-import","Import MDL"))+act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary") :page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):page==="requests"?'<a class="req-button req-primary" href="'+(requestPanel==="zoom"?"request-zoom.html":"request.html")+'" target="_blank" rel="noopener">Open employee form ↗</a>':act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
 }
 function setupScreen(){
  return'<section class="panel setup-panel"><h2>Secure account setup required</h2><p>The private shared workspace has not been connected to a database yet. Login is disabled until the invited accounts and server-side access rules are configured.</p><div class="notice"><b>Administrator setup:</b> Create a Supabase project; run <code>supabase/schema.sql</code> and <code>supabase/username-auth.sql</code>; deploy <code>dcc-username-login</code>; invite the first two users and allowlist their UUIDs (more can be added later); then set <code>config.js</code> to the project URL and publishable key.</div><p>No passwords or private keys should be committed to GitHub. <b>Main</b> remains unchanged.</p><p><a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch setup guide</a></p></section>';
@@ -122,19 +124,30 @@ function deniedScreen(){
 function accountSettings(){
  openModal("My account · "+esc(activeName),'<p>Your credentials are protected by Supabase Authentication. Changes to the username will update its display in the DCC workspace.</p><form id="username-form"><label>New username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="username" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" minlength="3" maxlength="24" required value="'+esc(activeName)+'"></label><button type="submit" class="primary">Update username</button></form><hr><form id="password-form"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="128" required></label><button type="submit">Change password</button></form><p class="small">For additional security, sign out when finished on a shared computer.</p><p id="account-form-error" class="error-text" role="alert"></p>');
 }
+function clearRequestModule(host){if(!host)return;host._reqMount?.cleanup?.();host._reqMount=null;window.DCCZoom?.unmountAdmin(host)}
+function renderRequests(){
+ const app=$("#app");let host=$("#request-module");
+ if(!host){app.innerHTML='<div class="req-service-switch" role="tablist" aria-label="Request service"><button type="button" role="tab" data-request-panel="letters">Letter numbers</button><button type="button" role="tab" data-request-panel="zoom">Zoom meetings'+(window.DCCZoom?.mode()==="live"?"":' <span class="req-preview-label">Preview</span>')+'</button></div><div id="request-module"></div>';host=$("#request-module");app.querySelectorAll("[data-request-panel]").forEach(b=>b.onclick=()=>{requestPanel=b.dataset.requestPanel;render()})}
+ app.querySelectorAll("[data-request-panel]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.requestPanel===requestPanel)));
+ if(host.dataset.variant!==requestPanel){clearRequestModule(host);host.replaceChildren();host.dataset.variant=requestPanel}
+ if(requestPanel==="zoom")window.DCCZoom.mountAdmin(host);else window.DCCRequests.mountAdmin(host);
+}
 function render(){
+ if(page==="requests"&&releaseHeld())page="overview";
  header();
+ if(state==="ready"&&page==="requests"){renderRequests();return;}
+ clearRequestModule($("#request-module"));
  $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="onboarding"?onboardingScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
 }
 function openModal(title,content){$("#dialog-inner").innerHTML='<div class="between"><h2 id="modal-title">'+title+"</h2>"+act("close","✕")+"</div>"+content;dlg.showModal()}
-function closeModal(){cloud.setEditing(null);editing=null;pendingSave=false;dlg.close()}
+function closeModal(){if(mdlSession?.busy)return;mdlSession=null;cloud.setEditing(null);editing=null;pendingSave=false;dlg.close()}
 function docEditor(id){
  const d=data.documents.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
  const body=[
- field("Document Number","docNo",d.docNo||"","text",true),field("Title","title",d.title||"","text",true),
+ (d.sourceRequestId?'<label>Document Number<input name="docNo" value="'+esc(d.docNo)+'" readonly required></label>':field("Document Number","docNo",d.docNo||"","text",true)),field("Title","title",d.title||"","text",true),
  selectField("Category","category",docTypes,d.category||docTypes[0]),
- selectField("Direction","direction",["Internal","Incoming","Outgoing"],d.direction||"Internal"),
- field("Revision","revision",d.revision||"00"),
+ selectField("Direction","direction",["Internal","Incoming","Outgoing","Unspecified"],d.direction||"Internal"),
+ field("Revision","revision",d.revision??"00"),
  selectField("Status","status",docStatuses,d.status||"Draft"),
  field("Owner / PIC","owner",d.owner||""),field("Department","department",d.department||""),
  field("Approver","approver",d.approver||""),
@@ -145,7 +158,7 @@ function docEditor(id){
  ];
  editing={kind:"doc",id:id||null,version:d._meta?.version??null};
  cloud.setEditing(id||null);
- openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
+ openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+(d.sourceRequestId?'<div class="notice"><b>From Letter Number Request</b> · Letter date: '+esc(fmt(d.letterDate))+' · The issued number is locked. Archive instead of deleting.</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id&&!d.sourceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
 }
 function actEditor(id){
  const a=data.activities.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
@@ -192,7 +205,7 @@ async function showHistory(id){
  const item=[...data.documents,...data.activities].find(x=>x.id===id);
  const rows=entries.map(entry=>{
    const prev=entry.before_value||{},after=entry.after_value||{};
-   const fields=entry.action==="UPDATE"?Object.keys(after).filter(k=>k!=="history"&&JSON.stringify(after[k])!==JSON.stringify(prev[k])).map(k=>k+": "+String(prev[k]??"—")+" → "+String(after[k]??"—")).slice(0,12).join("; "):entry.action==="INSERT"?"Record created":"Record deleted";
+   const fields=entry.action==="UPDATE"?Object.keys(after).filter(k=>k!=="history"&&JSON.stringify(after[k])!==JSON.stringify(prev[k])).map(k=>k+": "+String(prev[k]??"—")+" → "+String(after[k]??"—")).slice(0,12).join("; "):entry.action==="INSERT"?(after.importSource==="Excel/CSV"?"Imported from Excel/CSV":"Record created"):"Record deleted";
    return'<div class="audit-event"><b>'+esc(entry.action)+'</b> · '+esc(entry.actor_name)+'<div class="small">'+esc(prettyTime(entry.occurred_at))+'</div><p>'+esc(fields)+'</p></div>';
  }).join("");
  openModal("Edit history · "+esc(item?.docNo||item?.type||id),'<p>Recorded automatically by the shared database. Previous versions can be reviewed even after edits.</p><div class="audit-events">'+(rows||"<p>No edits yet.</p>")+"</div>");
@@ -203,7 +216,67 @@ function csv(items,name){download(name,"\ufeff"+items.map(row=>row.map(x=>'"'+St
 function backup(){download("DCC-shared-backup-"+today()+".json",JSON.stringify({...data,exported_at:new Date().toISOString()},null,2),"application/json")}
 function csvDocs(){csv([["No","Title","Type","Direction","Revision","Status","PIC","Registered","Due","Created By","Last Edited By"],...data.documents.map(d=>[d.docNo,d.title,d.category,d.direction,d.revision,d.status,d.owner,fmt(d.registered),fmt(d.due),d._meta?.creator_name,d._meta?.editor_name])],"DCC-Documents.csv")}
 function csvActivities(){csv([["Date","Category","Document","Quantity","Minutes","Status","Requestor","Created By","Last Edited By"],...data.activities.map(a=>[fmt(a.date),a.type,a.docNo,a.quantity,a.minutes,a.status,a.requestor,a._meta?.creator_name,a._meta?.editor_name])],"DCC-Activities.csv")}
-function dataPanel(){openModal("Data & Backup",'<div class="notice">This is a shared database. Only imported records are uploaded. Import does not replace other members’ work.</div><div class="toolbar">'+act("backup","Download JSON backup","primary")+act("import","Import prior JSON backup")+"</div><p class='small'>Existing records with matching IDs will be skipped. All newly imported records will show your account as the importer in the audit history.</p>")}
+function openMDLImport(){
+ mdlSession={actor:activeUser?.id,book:null,prepared:null,rows:null,busy:false};
+ openModal("Import & merge MDL",'<div id="mdl-import-root"><p>Import historical Document Register records from Excel or UTF-8 CSV. Existing records are never overwritten. Only DCC request admins can import.</p><label>Spreadsheet<input id="mdl-file" type="file" accept=".xlsx,.csv"></label><p class="small">Up to 500 data rows per file. Use synthetic data in staging. Required: document number, title and registration date.</p><div id="mdl-options"></div><div id="mdl-mapping"></div><div id="mdl-result" aria-live="polite"></div><p id="mdl-error" class="error-text" role="alert"></p></div>');
+}
+function mdlError(e){const el=$("#mdl-error");if(el)el.textContent=e?.message||String(e)}
+function mdlBusy(s,b){
+ s.busy=b;const root=$("#mdl-import-root");if(!root)return;
+ root.querySelectorAll("input,select,button").forEach(el=>el.disabled=b);
+ const close=dlg.querySelector('[data-action="close"]');if(close)close.disabled=b;
+}
+async function readMDL(file){
+ const s=mdlSession;if(!s||s.busy||!file)return;
+ s.book=null;s.prepared=null;s.rows=null;$("#mdl-options").replaceChildren();$("#mdl-mapping").replaceChildren();$("#mdl-result").replaceChildren();mdlError("");mdlBusy(s,true);
+ try{
+  const book=await window.DCCMDLImport.read(file,window.XLSX);if(mdlSession!==s)return;
+  s.book=book;
+  $("#mdl-options").innerHTML='<div class="formgrid"><label>Worksheet<select id="mdl-sheet">'+book.names.map((name,i)=>'<option value="'+i+'">'+esc(name)+'</option>').join("")+'</select></label><label>Header row<input id="mdl-header" type="number" min="1" max="20" step="1" value="1"></label></div>';
+  prepareMDL();
+ }catch(e){if(mdlSession===s)mdlError(e)}finally{if(mdlSession===s)mdlBusy(s,false)}
+}
+function prepareMDL(){
+ const s=mdlSession;if(!s?.book)return;mdlError("");s.prepared=null;s.rows=null;$("#mdl-mapping").replaceChildren();$("#mdl-result").replaceChildren();
+ try{
+  const api=window.DCCMDLImport;const prep=api.prepare(s.book.rows(s.book.names[Number($("#mdl-sheet").value)]),Number($("#mdl-header").value));s.prepared=prep;
+  const mapping=api.autoMap(prep.headers);
+  $("#mdl-mapping").innerHTML='<h3>Map spreadsheet columns</h3><p class="small">'+prep.body.length+' data rows · Optional unmapped fields stay blank; category Other, direction Unspecified and status Draft are defaults.</p><div class="formgrid">'+api.fields.map(([key,label,required])=>'<label>'+esc(label)+(required?' *':'')+'<select data-mdl-map="'+key+'"><option value="-1">Not mapped</option>'+prep.headers.map((h,i)=>'<option value="'+i+'" '+(mapping[key]===i?"selected":"")+'>'+esc((i+1)+". "+(h||"(blank header)"))+'</option>').join("")+'</select></label>').join("")+'</div><div class="actions"><span></span>'+act("mdl-preview","Preview & check duplicates","primary")+'</div>';
+ }catch(e){mdlError(e)}
+}
+function mdlTable(s,committed=false){
+ const counts={ready:0,imported:0,duplicate:0,invalid:0};for(const row of s.rows)counts[row.status]++;
+ $("#mdl-result").innerHTML='<h3>'+(committed?"Import result":"Import preview")+'</h3><p><b>'+counts[committed?"imported":"ready"]+' '+(committed?"imported":"ready")+'</b> · '+counts.duplicate+' duplicates · '+counts.invalid+' invalid</p><div class="mdl-table">'+table(["Row","Document number","Title","Date","Status / reason"],s.rows.map(r=>[esc(r.line),esc(r.record.docNo),esc(r.record.title),esc(fmt(r.record.registered)), '<b class="mdl-'+r.status+'">'+esc(r.status)+'</b><div class="small">'+esc(r.message)+'</div>']))+'</div>'+(committed?'<p class="small">Records were merged without overwriting existing documents. Check the Document Register and edit history.</p>':counts.ready?'<p class="small">Only ready rows will be submitted. The database checks them again before saving. The signed-in importer and import time are audited.</p><div class="actions"><span></span>'+act("mdl-commit","Import "+counts.ready+" ready rows","primary")+'</div>':"");
+}
+async function previewMDL(){
+ const s=mdlSession;if(!s?.prepared||s.busy)return;mdlError("");s.rows=null;$("#mdl-result").replaceChildren();
+ try{
+  const mapping=Object.fromEntries($all("[data-mdl-map]").map(el=>[el.dataset.mdlMap,Number(el.value)]));
+  const rows=window.DCCMDLImport.mapRows(s.prepared,mapping);const valid=rows.filter(r=>!r.error);
+  mdlBusy(s,true);const result=valid.length?await cloud.importMDL(valid.map(r=>r.record),false):[];
+  if(mdlSession!==s)return;
+  let i=0;s.rows=rows.map(r=>r.error?{...r,status:"invalid",message:r.error}:{...r,...result[i++]});
+  mdlTable(s);
+ }catch(e){if(mdlSession===s)mdlError(e)}finally{if(mdlSession===s)mdlBusy(s,false)}
+}
+async function commitMDL(){
+ const s=mdlSession;if(!s?.rows||s.busy)return;
+ const ready=s.rows.filter(r=>r.status==="ready");if(!ready.length)return;
+ mdlError("");mdlBusy(s,true);
+ try{
+  const results=await cloud.importMDL(ready.map(r=>r.record),true);if(mdlSession!==s)return;
+  let i=0;s.rows=s.rows.map(r=>r.status==="ready"?{...r,...results[i++]}:r);
+  mdlTable(s,true);
+  notice("Imported "+results.filter(r=>r.status==="imported").length+" MDL rows.","success");
+ }catch(e){if(mdlSession===s)mdlError(e.message+" Check the register or run preview again before retrying.")}finally{if(mdlSession===s)mdlBusy(s,false)}
+}
+document.addEventListener("change",ev=>{
+ if(!mdlSession||mdlSession.busy)return;
+ if(ev.target.id==="mdl-file"){readMDL(ev.target.files?.[0]);return}
+ if(["mdl-sheet","mdl-header"].includes(ev.target.id)){prepareMDL();return}
+ if(ev.target.matches("[data-mdl-map]")){mdlSession.rows=null;$("#mdl-result").replaceChildren();mdlError("")}
+});
+function dataPanel(){openModal("Data & Backup",'<div class="notice">This is a shared database. Only imported records are uploaded. Import does not replace other members’ work.</div><div class="toolbar">'+act("backup","Download JSON backup","primary")+act("import","Import prior JSON backup")+(releaseHeld()?"":act("mdl-import","Import Excel / CSV"))+"</div><p class='small'>Existing records with matching IDs will be skipped. All newly imported records will show your account as the importer in the audit history.</p>")}
 async function importJson(file){
  if(!file)return;
  try{
@@ -219,6 +292,9 @@ async function importJson(file){
 document.addEventListener("click",async ev=>{
  const b=ev.target.closest("[data-action]");if(!b)return;const cmd=b.dataset.action;
  if(cmd==="close"){closeModal();return}
+ if(cmd==="mdl-import"){if(!releaseHeld()&&state==="ready"&&!mdlSession?.busy)openMDLImport();return}
+ if(cmd==="mdl-preview"){await previewMDL();return}
+ if(cmd==="mdl-commit"){await commitMDL();return}
  if(cmd==="account-settings"){accountSettings();return}
  if(cmd==="google-login"){try{await cloud.signInWithGoogle()}catch(err){notice(err.message||"Google Sign-In failed","error")}return}
  if(cmd==="new-doc"){docEditor();return}if(cmd==="new-act"){actEditor();return}
@@ -274,16 +350,21 @@ document.addEventListener("input",ev=>{
  search=ev.target.value;const n=ev.target.selectionStart;render();const el=$("#dcc-search");if(el){el.focus();el.setSelectionRange(n,n)}
 });
 document.addEventListener("change",ev=>{if(ev.target.id==="dcc-filter"){filter=ev.target.value;render()}});
-$all("#nav button").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready")return;page=b.dataset.page;filter=search="";render()}));
+$all("#nav button").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready"||(b.dataset.page==="requests"&&releaseHeld()))return;page=b.dataset.page;filter=search="";render()}));
 $all("[data-mode]").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready")return;mode=b.dataset.mode;render()}));
 $("#period-prev").onclick=()=>{if(state==="ready")move(-1)};$("#period-next").onclick=()=>{if(state==="ready")move(1)};
 $("#backup-input").addEventListener("change",ev=>importJson(ev.target.files?.[0]));
 $("#data-menu").addEventListener("click",()=>{if(state==="ready")dataPanel()});
-dlg.addEventListener("close",()=>{editing=null;pendingSave=false;cloud.setEditing(null)});
+dlg.addEventListener("cancel",ev=>{if(mdlSession?.busy)ev.preventDefault()});
+dlg.addEventListener("close",()=>{mdlSession=null;editing=null;pendingSave=false;cloud.setEditing(null)});
+window.addEventListener("dcc-open-document",async ev=>{if(state!=="ready"||typeof ev.detail?.docNo!=="string")return;page="documents";filter="";search=ev.detail.docNo;render();try{await cloud.refresh()}catch(err){notice(err.message||"Unable to refresh Document Register","error")}});
 cloud.start({
  onData:records=>{data=records;if(state==="ready")render()},
- onStatus:o=>{state=o.state;message=o.detail||"";activeUser=o.user;activeName=o.displayName||"";presence=o.online||[];render()},
+ onStatus:o=>{if(!["ready","loading","reconnecting"].includes(o.state)||mdlSession&&o.user?.id!==mdlSession.actor){mdlSession=null;if(dlg.open&&$("#mdl-import-root"))dlg.close()}state=o.state;message=o.detail||"";activeUser=o.user;activeName=o.displayName||"";presence=o.online||[];render()},
  onPresence:online=>{presence=online;if(state==="ready")header()}
 }).catch(err=>{state="error";message=err.message||String(err);render()});
 render();
 })();
+
+
+

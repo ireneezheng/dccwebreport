@@ -1,15 +1,27 @@
 name: DCC Workspace regression tests
 on:
   push:
-    branches: [main, qa-main-testing]
+    branches: [main, qa-main-testing, qa-testing, request, "release/**"]
   pull_request:
-    branches: [main]
+    branches: [main, qa-testing, request]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  production-config-guard:
+    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Reject staging or demo configuration for production
+        run: node tests/workspace/js/release-config.cjs
+
   unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -81,3 +93,4 @@ jobs:
       - name: Generate and reopen XLSX and PPTX using synthetic data
         run: |
           NODE_PATH="$RUNNER_TEMP/dcc-qa-exports/node_modules" node tests/workspace/js/export-files.cjs
+
