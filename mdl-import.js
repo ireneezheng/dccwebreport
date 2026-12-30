@@ -90,6 +90,7 @@ function mapRows(prepared,mapping){
  return prepared.body.map(({line,values})=>{
   const record={};let error="";
   for(const [key,label,required] of fields){const c=Number(mapping[key]??-1);let v=c>=0?clean(values[c]):"";
+   if(["due","completed"].includes(key)&&/^[—–-]$/.test(v))v="";
    if(["registered","due","completed"].includes(key)){const d=date(v);if(d===null)error=error||"Invalid "+label+" (use DD-MM-YYYY or YYYY-MM-DD).";else v=d;}
    if(required&&!v)error=error||label+" is required.";
    const opts=key==="status"?statuses:key==="category"?categories:key==="direction"?directions:null;

@@ -22,3 +22,8 @@ test("size and spreadsheet ambiguity are rejected, not silently truncated",async
  const file={name:"data.csv",size:60,text:async()=> "No,Title,Registered\n001,Test,2026-12-29"};
  const w=await api.read(file);assert.deepEqual(w.names,["CSV"]);assert.equal(w.rows("CSV")[1][0],"001");
 });
+
+test("legacy DCC CSV uses a dash for empty optional dates",()=>{
+ const p=api.prepare(api.csv("No,Title,Registered,Due\nABC,Old record,29-12-2026,—"),1);
+ const [r]=api.mapRows(p,api.autoMap(p.headers));assert.equal(r.error,"");assert.equal(r.record.due,"");
+});
