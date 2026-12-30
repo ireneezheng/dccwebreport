@@ -33,3 +33,9 @@ This phase adds the scheduling database and protected public gateway, not a Zoom
 Public gateway JSON: `{action, challenge, payload}`. Payload always includes `id` and `token`. Submission and resubmission also include `name, department, title, date (YYYY-MM-DD), start/end (HH:MM), participants, translator/recording (Yes/No), notes (may be empty), whatsapp`. Resubmission includes `version`. Successful response: `{ok:true,record}`.
 
 Admin RPCs: `dcc_zoom_admin_queue(p_offset,p_limit)`, `dcc_zoom_admin_detail(p_id)`, `dcc_zoom_admin_action(p_id,p_version,p_action,p_reason)` (approve/revise/cancel), `dcc_zoom_accounts_list()`, `dcc_zoom_account_save(p_id,p_label,p_active)` (null ID creates a resource).
+
+## Simplified employee flow (admin schedule revision)
+
+Apply `supabase/zoom-admin-revision.sql` after the original schema. The migration only adds an authenticated admin RPC; no Edge Function redeployment is needed. In the updated live UI, employees submit the form and see an acknowledgment with a reference, rather than storing a private link. DCC coordinates reviews/revisions by WhatsApp manually. If revision is needed, an admin can mark Revision Requested, agree on the schedule through WhatsApp, then use **Edit schedule** to return it to Pending Review. The earlier schedule, reason and authenticated actor are recorded in history. Approval still rechecks available accounts transactionally. Previously approved requests cannot be edited in place; cancel and create a new request if necessary.
+
+The internally generated UUID/access secret still provide idempotent retries without displaying or storing the secret. The older public status/resubmit RPCs remain protected for compatibility, but the simplified form does not expose them. No automated messages or external meeting are created. If a submission response is lost, the employee can retry the same details within the same page or contact DCC with the displayed reference.

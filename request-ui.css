@@ -119,3 +119,4 @@
 .zoom-account-form{padding:12px 0;max-width:680px}
 .zoom-account-form .req-button{align-self:flex-start}
 #zoom-private-link{overflow-wrap:anywhere;min-height:72px;word-break:break-all}
+#zoom-challenge-retry[hidden],#zoom-reference[hidden]{display:none!important}

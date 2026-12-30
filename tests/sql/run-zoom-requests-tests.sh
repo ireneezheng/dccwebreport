@@ -11,6 +11,9 @@ psql_safe(){ psql -X -v ON_ERROR_STOP=1 "$DCC_TEST_DATABASE_URL" "$@"; }
 psql_safe -f supabase/zoom-requests.sql
 psql_safe -f supabase/zoom-requests.sql
 psql_safe -f tests/sql/zoom-requests-test.sql
+psql_safe -f supabase/zoom-admin-revision.sql
+psql_safe -f supabase/zoom-admin-revision.sql
+psql_safe -f tests/sql/zoom-admin-revision-test.sql
 # Real concurrency: two admins request the same last available account.
 submit(){
  psql_safe -qAt <<'SQL'

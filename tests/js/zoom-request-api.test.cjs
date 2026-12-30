@@ -14,6 +14,7 @@ test("RPC uses version guard, account settings and allocated-resource conflict c
  const calls=[],row={id:"one",version:3,payload:{date:"2027-01-01",start:"09:00",end:"10:00",title:"Test"},account_id:"a",status:"Approved",history:[]};
  const client={rpc:async(n,p)=>{calls.push([n,p]);return {data:n==="dcc_zoom_admin_queue"?[row]:n==="dcc_zoom_accounts_list"?[{id:"a",active:true}]:row,error:null}}};
  assert.equal((await api.queue(client))[0].accountId,"a");await api.action(client,api.mapRecord(row),"cancel","reason");assert.deepEqual(calls.at(-1),["dcc_zoom_admin_action",{p_id:"one",p_version:3,p_action:"cancel",p_reason:"reason"}]);
+ await api.reviseSchedule(client,api.mapRecord(row),{date:"2027-01-01",start:"11:00",end:"12:00"},"Agreed on WhatsApp");assert.deepEqual(calls.at(-1),["dcc_zoom_admin_revise_schedule",{p_id:"one",p_version:3,p_date:"2027-01-01",p_start:"11:00",p_end:"12:00",p_reason:"Agreed on WhatsApp"}]);
  await api.saveAccount(client,"a","Host A",false);assert.deepEqual(calls.at(-1),["dcc_zoom_account_save",{p_id:"a",p_label:"Host A",p_active:false}]);
  const accounts=[{id:"a",active:true},{id:"b",active:true},{id:"c",active:false}];
  assert.deepEqual(api.freeAccounts(accounts,[api.mapRecord(row)],{id:"two",date:"2027-01-01",start:"09:30",end:"10:30"}).map(a=>a.id),["b"]);

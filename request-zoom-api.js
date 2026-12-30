@@ -28,8 +28,9 @@
  async function queue(client){const rows=[],limit=500;for(let offset=0;offset<=10000;offset+=limit){const page=await rpc(client,"dcc_zoom_admin_queue",{p_offset:offset,p_limit:limit});if(!Array.isArray(page))throw Error("Invalid queue response.");rows.push(...page.map(mapRecord));if(page.length<limit)return rows}throw Error("The queue exceeds its display limit. Ask DCC to archive older records.")}
  async function detail(client,id){return mapRecord(await rpc(client,"dcc_zoom_admin_detail",{p_id:id}))}
  async function action(client,r,operation,reason=""){return mapRecord(await rpc(client,"dcc_zoom_admin_action",{p_id:r.id,p_version:r.version,p_action:operation,p_reason:reason}))}
+ async function reviseSchedule(client,r,schedule,reason){return mapRecord(await rpc(client,"dcc_zoom_admin_revise_schedule",{p_id:r.id,p_version:r.version,p_date:schedule.date,p_start:schedule.start,p_end:schedule.end,p_reason:reason}))}
  async function accounts(client){const list=await rpc(client,"dcc_zoom_accounts_list");if(!Array.isArray(list))throw Error("Invalid account list.");return list}
  async function saveAccount(client,id,label,active){return rpc(client,"dcc_zoom_account_save",{p_id:id||null,p_label:label,p_active:active})}
  function freeAccounts(accounts,rows,r){return accounts.filter(a=>a.active&&!rows.some(m=>m.id!==r.id&&m.status==="Approved"&&m.accountId===a.id&&m.date===r.date&&m.start<r.end&&r.start<m.end))}
- return {mode,config,credentials,privateLink,parseLink,validCode,mapRecord,employee,queue,detail,action,accounts,saveAccount,freeAccounts};
+ return {mode,config,credentials,privateLink,parseLink,validCode,mapRecord,employee,queue,detail,action,reviseSchedule,accounts,saveAccount,freeAccounts};
 });

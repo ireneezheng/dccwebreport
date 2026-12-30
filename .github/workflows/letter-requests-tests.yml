@@ -5,6 +5,7 @@ on:
     paths:
       - 'supabase/letter-requests*.sql'
       - 'supabase/zoom-requests.sql'
+      - 'supabase/zoom-admin-revision.sql'
       - 'supabase/functions/dcc-zoom-request/**'
       - 'supabase/functions/dcc-letter-request/**'
       - 'request*.js'
@@ -21,6 +22,7 @@ on:
     paths:
       - 'supabase/letter-requests*.sql'
       - 'supabase/zoom-requests.sql'
+      - 'supabase/zoom-admin-revision.sql'
       - 'supabase/functions/dcc-zoom-request/**'
       - 'supabase/functions/dcc-letter-request/**'
       - 'request*.js'

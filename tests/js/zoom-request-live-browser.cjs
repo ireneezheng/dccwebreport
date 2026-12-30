@@ -23,7 +23,7 @@ const root=process.cwd(),mime={".html":"text/html",".js":"application/javascript
    if(url.includes("/config.js"))return route.fulfill({contentType:"application/javascript",body:'window.DCC_CONFIG={url:"https://test.supabase.co",publishableKey:"sb_publishable_test"};'});
    if(url.includes("/request-config.js"))return route.fulfill({contentType:"application/javascript",body:'window.DCC_REQUESTS_CONFIG={mode:"live",zoomMode:"live",approvedProjectUrl:"https://test.supabase.co",turnstileSiteKey:"test"};'});
    if(url.includes("/collab.js"))return route.fulfill({contentType:"application/javascript",body:mockCloud});
-   if(url.endsWith("/mock-rpc")){const {name,params:p}=route.request().postDataJSON();let data=null;if(name==="dcc_letter_admin_queue")data=[];else if(name==="dcc_zoom_admin_queue")data=[...rows.values()];else if(name==="dcc_zoom_accounts_list")data=accounts;else if(name==="dcc_zoom_admin_detail")data=rows.get(p.p_id);else if(name==="dcc_zoom_account_save"){const a=accounts.find(a=>a.id===p.p_id);Object.assign(a,{label:p.p_label,active:p.p_active});data=a}else if(name==="dcc_zoom_admin_action"){const r=rows.get(p.p_id);assert.equal(p.p_version,r.version);r.status=p.p_action==="revise"?"Revision Requested":p.p_action==="approve"?"Approved":"Cancelled";r.reason=p.p_reason;r.version++;if(r.status==="Approved"){r.account_id="a";r.assigned_label=accounts[0].label}r.history.push(event(r.status,"QA Admin",r.reason));data=r}else throw Error(name);return reply({data,error:null})}
+   if(url.endsWith("/mock-rpc")){const {name,params:p}=route.request().postDataJSON();let data=null;if(name==="dcc_letter_admin_queue")data=[];else if(name==="dcc_zoom_admin_queue")data=[...rows.values()];else if(name==="dcc_zoom_accounts_list")data=accounts;else if(name==="dcc_zoom_admin_detail")data=rows.get(p.p_id);else if(name==="dcc_zoom_account_save"){const a=accounts.find(a=>a.id===p.p_id);Object.assign(a,{label:p.p_label,active:p.p_active});data=a}else if(name==="dcc_zoom_admin_revise_schedule"){const r=rows.get(p.p_id);assert.equal(p.p_version,r.version);assert.equal(r.status,"Revision Requested");r.payload.date=p.p_date;r.payload.start=p.p_start;r.payload.end=p.p_end;r.status="Pending Review";r.reason="";r.version++;r.history.push(event("Schedule revised","QA Admin",p.p_reason));data=r}else if(name==="dcc_zoom_admin_action"){const r=rows.get(p.p_id);assert.equal(p.p_version,r.version);r.status=p.p_action==="revise"?"Revision Requested":p.p_action==="approve"?"Approved":"Cancelled";r.reason=p.p_reason;r.version++;if(r.status==="Approved"){r.account_id="a";r.assigned_label=accounts[0].label}r.history.push(event(r.status,"QA Admin",r.reason));data=r}else throw Error(name);return reply({data,error:null})}
    return route.continue();
   })
  }
@@ -33,18 +33,24 @@ const root=process.cwd(),mime={".html":"text/html",".js":"application/javascript
   await employee.goto(base+"request-zoom.html");await employee.getByLabel("Requester").fill("QA Irene");await employee.getByLabel("Department").fill("Technical");await employee.getByLabel("Meeting title").fill("Staging Zoom request");
   await employee.getByLabel("Start time").fill("09:00");await employee.getByLabel("End time").fill("10:00");await employee.getByLabel("Participants").fill("QA team");await employee.getByLabel("Translator required").selectOption("Yes");await employee.getByLabel("Recording required").selectOption("No");await employee.getByLabel("WhatsApp number").fill("081200000000");
   await employee.getByRole("button",{name:"Submit request",exact:true}).click();await employee.getByRole("heading",{name:"Staging Zoom request"}).waitFor();
-  const saved=await employee.locator("#zoom-private-link").inputValue();assert.match(saved,/#id=.*&token=/);assert.equal(new URL(saved).search,"");
+  await employee.getByText("Request received",{exact:true}).waitFor();
+  assert.equal(await employee.locator("#zoom-private-link").count(),0);
+  assert.equal(await employee.getByText("Private status link",{exact:true}).count(),0);
   assert.equal(await employee.evaluate(()=>localStorage.getItem("dcc-zoom-request-demo-v1")),null);
+  assert.equal(new URL(employee.url()).hash,"");
   await admin.goto(base+"index.html");await admin.getByRole("button",{name:"Requests",exact:true}).click();await admin.getByRole("tab",{name:"Zoom meetings",exact:true}).click();
   await admin.getByRole("button",{name:/Staging Zoom request/}).click();await admin.getByRole("button",{name:"Request revision",exact:true}).click();
   await admin.getByRole("dialog").getByLabel("Reason").fill("Please change time");await admin.getByRole("dialog").getByRole("button",{name:"Request revision"}).click();await admin.getByText("Please change time",{exact:true}).first().waitFor();
-  // Verify saved link in a completely different browser context, not local storage.
-  const second=await browser.newContext();await setup(second);const status=await second.newPage();await status.goto(saved);assert.equal(new URL(status.url()).hash,"");
-  await status.getByRole("button",{name:"Check status",exact:true}).click();await status.getByRole("button",{name:"Edit and resubmit"}).click();
-  await status.getByLabel("Start time").fill("11:00");await status.getByLabel("End time").fill("12:00");await status.getByRole("button",{name:"Resubmit request"}).click();await status.getByRole("heading",{name:"Staging Zoom request"}).waitFor();
+  // Admin coordinates via WhatsApp and updates the agreed schedule; no employee link.
+  assert.match(await admin.getByLabel("WhatsApp reply draft").inputValue(),/contact DCC on WhatsApp/);
+  await admin.getByRole("button",{name:"Edit schedule",exact:true}).click();
+  const dialog=admin.getByRole("dialog");
+  await dialog.getByLabel("Start time").fill("11:00");await dialog.getByLabel("End time").fill("12:00");
+  await dialog.getByLabel("Reason").fill("Agreed via WhatsApp");await dialog.getByRole("button",{name:"Save revised schedule"}).click();
+  await admin.getByText("Agreed via WhatsApp",{exact:false}).first().waitFor();
   await admin.getByRole("button",{name:"Refresh",exact:true}).click();await admin.getByRole("button",{name:"Approve",exact:true}).click();await admin.getByRole("dialog").getByRole("button",{name:"Approve meeting"}).click();await admin.getByText("Allocated in DCC only. No real Zoom meeting has been created.",{exact:true}).waitFor();
   assert.match(await admin.getByLabel("WhatsApp reply draft").inputValue(),/DCC will provide the meeting link separately/);
   await admin.getByRole("button",{name:"Zoom Account Management"}).click();const secondAccount=admin.locator('[data-account-id="b"]');await secondAccount.getByLabel("Availability").selectOption("true");await secondAccount.getByRole("button",{name:"Save account"}).click();await admin.getByText("Account settings saved.",{exact:true}).waitFor();assert.equal(accounts[1].active,true);
-  assert.deepEqual(actions,["submit","status","resubmit"]);await employeeCtx.close();await adminCtx.close();await second.close();console.log("PASS: live Zoom submission, private link cross-browser, revision, approval, WhatsApp draft and account management (mocked gateway/RPC)");
+  assert.deepEqual(actions,["submit"]);await employeeCtx.close();await adminCtx.close();console.log("PASS: simple employee Zoom submission without link, admin schedule revision, approval, WhatsApp draft and account management (mocked gateway/RPC)");
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
