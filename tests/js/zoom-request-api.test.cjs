@@ -29,3 +29,7 @@ test("manual Zoom invitation parses attendee link, matching meeting ID and passc
  const r=await api.saveInvitation({rpc:async(n,p)=>{calls.push([n,p]);return {data:row,error:null}}},{id:"one",version:2},api.parseInvitation(u));
  assert.equal(r.manualMeeting.joinUrl,u);assert.deepEqual(calls[0],["dcc_zoom_save_manual_meeting",{p_id:"one",p_version:2,p_join_url:u,p_meeting_id:"12345678901",p_passcode:""}]);
 });
+test("legacy Zoom contact numbers are not mapped into the admin UI",()=>{
+ const row={id:"one",version:1,payload:{title:"Meeting",whatsapp:"6281200000000"},history:[]};
+ const mapped=api.mapRecord(row);assert.equal(mapped.title,"Meeting");assert.equal(Object.hasOwn(mapped,"whatsapp"),false);
+});

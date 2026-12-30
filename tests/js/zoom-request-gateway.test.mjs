@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHandler } from '../../supabase/functions/dcc-zoom-request/handler.mjs';
 const id='11111111-1111-4111-8111-111111111111',token='a'.repeat(64);
 const origin='https://test.example',env={ENABLED:'true',ALLOWED_ORIGINS:origin,SUPABASE_URL:'https://test.supabase.co',SERVICE_ROLE_KEY:'server-only',TURNSTILE_SECRET:'test-secret',RATE_PEPPER:'test-pepper'};
-const payload={id,token,name:'Employee',department:'TS',title:'Test',date:'2027-01-01',start:'09:00',end:'10:00',participants:'Test team',translator:'Yes',recording:'No',notes:'',whatsapp:'0812 0000 0000'};
+const payload={id,token,name:'Employee',department:'TS',title:'Test',date:'2027-01-01',start:'09:00',end:'10:00',participants:'Test team',translator:'Yes',recording:'No',notes:''};
 const request=(action='submit',p=payload,o=origin)=>new Request('https://test.supabase.co/functions/v1/dcc-zoom-request',{method:'POST',headers:{Origin:o,'Content-Type':'application/json'},body:JSON.stringify({action,payload:p,challenge:'test'})});
 function mock(action='submit',options={}){
  const calls=[];const fetcher=async(url,init)=>{
@@ -20,7 +20,7 @@ test('all three public operations are CAPTCHA-gated and rate limited, only serve
   assert.equal(m.calls.length,4);
   const [url,init]=m.calls.at(-1);assert.ok(url.endsWith('dcc_zoom_'+action));assert.equal(init.headers.Authorization,'Bearer server-only');
   const data=JSON.parse(init.body);assert.equal(data.p_id,id);assert.equal(data.p_token,token);
-  if(action!=='status')assert.equal(data.p_payload.whatsapp,'6281200000000');
+  if(action!=='status')assert.equal(Object.hasOwn(data.p_payload,'whatsapp'),false);
   if(action==='resubmit')assert.equal(data.p_version,2);
   assert.notEqual(JSON.parse(m.calls[1][1].body).p_bucket,JSON.parse(m.calls[2][1].body).p_bucket);
  }
@@ -40,4 +40,12 @@ test('hostname or action mismatch, throttling and private status errors',async()
  }
  const limit=mock('status',{throttled:true});assert.equal((await createHandler(env,limit.fetcher)(request('status',{id,token}))).status,429);assert.equal(limit.calls.length,2);
  const invalid=mock('status',{invalid:true});const result=await createHandler(env,invalid.fetcher)(request('status',{id,token}));assert.equal(result.status,400);assert.ok(!(await result.text()).includes('private error'));
+});
+test('contact-free submission ignores legacy contact and rate limits by normalized requester',async()=>{
+ const a=mock(),b=mock();
+ assert.equal((await createHandler(env,a.fetcher)(request('submit',payload))).status,200);
+ assert.equal((await createHandler(env,b.fetcher)(request('submit',{...payload,name:' EMPLOYEE ',department:'ts',whatsapp:'not a phone'}))).status,200);
+ const bucket=m=>JSON.parse(m.calls[2][1].body).p_bucket;
+ assert.equal(bucket(a),bucket(b));
+ assert.equal(Object.hasOwn(JSON.parse(b.calls[3][1].body).p_payload,'whatsapp'),false);
 });

@@ -42,10 +42,10 @@
   }
   const mapRecord=r=>({
     id:r.id,name:r.requester_name,department:r.department,type:r.letter_type,subject:r.subject,
-    date:r.letter_date,whatsapp:r.whatsapp,status:r.status,created:r.created_at,
+    date:r.letter_date,whatsapp:r.whatsapp,status:r.status==="Available"?"Obsolete":r.status,created:r.created_at,
     number:r.letter_number||"",letterCode:r.letter_code||"",allocatedAt:r.allocated_at||"",returnToken:r.return_token||"",returnReason:r.return_reason,
     unusedConfirmed:r.return_unused_confirmed,rejectReason:r.rejection_reason,reusedBy:r.reused_by,
-    isAvailable:r.is_available===true,mdlReady:Object.prototype.hasOwnProperty.call(r,'mdl_record_id'),mdlRecordId:r.mdl_record_id||'',
+    mdlReady:Object.prototype.hasOwnProperty.call(r,'mdl_record_id'),mdlRecordId:r.mdl_record_id||'',
     history:(r.history||[]).map(h=>({title:h.event_type,at:h.occurred_at,detail:[
       h.actor_name,h.details?.letter_number,h.details?.reassigned_letter_number?"Reassigned as "+h.details.reassigned_letter_number:null,h.details?.reason,h.details?.new_request_id?h.details.new_request_id:null,
       h.details?.reused_from_request_id?h.details.reused_from_request_id:null

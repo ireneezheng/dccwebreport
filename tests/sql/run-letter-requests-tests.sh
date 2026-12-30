@@ -181,3 +181,24 @@ wait "$one";wait "$two"
 [[ "$(grep -h -c '^duplicate$' "$tmp/import-one" "$tmp/import-two" | awk '{s+=$1} END{print s}')" == 1 ]]
 [[ "$(psql_safe -qAt -c "select count(*) from public.dcc_records where payload->>'docNo'='QA-CONCURRENT-IMPORT'")" == 1 ]]
 echo 'PASS: two overlapping MDL imports write exactly one document'
+
+# Preserve a real legacy returned record across the final policy migration.
+legacy="$(psql_safe -qAt -c "select public.dcc_letter_submit('QA','QA','Letter','Legacy available fixture','2098-01-01','6281200000000');")"
+legacy_token="$(psql_safe -qAt <<SQL
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',true) \gset
+select return_token from public.dcc_letter_reserve('$legacy','GOV');
+commit;
+SQL
+)"
+psql_safe <<SQL
+select public.dcc_letter_return_public('$legacy','$legacy_token','Unused',true);
+set role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',false);
+select public.dcc_letter_release('$legacy',true);
+reset role;
+SQL
+psql_safe -f supabase/letter-requests-obsolete.sql
+psql_safe -f supabase/letter-requests-obsolete.sql
+psql_safe -f tests/sql/letter-requests-obsolete-test.sql

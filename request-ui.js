@@ -3,8 +3,8 @@
 const API=window.DCCRequestAPI;
 const live=()=>API?.mode()==="live";
 const KEY="dcc-request-ui-preview-v2";
-const STATUSES=["Pending Approval","Reserved","Issued","Return Requested","Available","Rejected"];
-const STATES={"Pending Approval":"pending","Reserved":"reserved","Issued":"issued","Return Requested":"return","Available":"available","Rejected":"rejected"};
+const STATUSES=["Pending Approval","Reserved","Issued","Return Requested","Obsolete","Rejected"];
+const STATES={"Pending Approval":"pending","Reserved":"reserved","Issued":"issued","Return Requested":"return","Obsolete":"obsolete","Rejected":"rejected"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Jakarta"});
 const fmt=v=>v?String(v).slice(0,10).split("-").reverse().join("-"):"—";
@@ -25,7 +25,7 @@ function sample(id,department,type,subject,status,seq=null,extra={}){
  if(seq)base.history.push(event("Number reserved",base.number+" · Demo DCC admin",sampleTime));
  if(status==="Issued")base.history.push(event("Document issued","Demo DCC admin",sampleTime));
  if(status==="Return Requested")base.history.push(event("Return requested","Number confirmed unused · Sample employee",sampleTime));
- if(status==="Available"){base.history.push(event("Number released","Unused number confirmed · Demo DCC admin",sampleTime))}
+ if(status==="Obsolete"){base.history.push(event("Number marked obsolete","Unused number confirmed · Demo DCC admin",sampleTime))}
  return {...base,...extra};
 }
 function seeds(){
@@ -35,12 +35,12 @@ function seeds(){
  sample("003","Operation","Outgoing letter","Operational coordination","Reserved",2),
  sample("002","Technical","Internal letter","Technical review meeting","Return Requested",3,{returnReason:"The planned letter was cancelled.",unusedConfirmed:true}),
  sample("001","Administration","Outgoing letter","Vendor coordination","Issued",1),
- sample("000","Maintenance","Outgoing letter","Cancelled sample correspondence","Available",4,{unusedConfirmed:true})
+ sample("000","Maintenance","Outgoing letter","Cancelled sample correspondence","Obsolete",4,{unusedConfirmed:true})
  ];
 }
 let volatile=null;
 function read(){
- try{const raw=localStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))return parsed}}
+ try{const raw=localStorage.getItem(KEY);if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))return parsed.map(r=>({...r,status:r.status==="Available"?"Obsolete":r.status}))}}
  catch{}
  if(!volatile){volatile=seeds();try{localStorage.setItem(KEY,JSON.stringify(volatile))}catch{}}
  return JSON.parse(JSON.stringify(volatile));
@@ -52,28 +52,21 @@ function change(id,mutate){
  if(!target)throw Error("Request not found.");
  mutate(target,records);write(records);return target;
 }
-const available=r=>live()?r.isAvailable===true:r.status==="Available"&&r.number&&!r.reusedBy&&r.year===Number(today().slice(0,4));
-const activeNumber=r=>["Reserved","Issued","Return Requested"].includes(r.status)&&r.number;
 function reserve(id,letterCode){
  return change(id,(r,records)=>{
   if(r.status!=="Pending Approval")throw Error("Only pending requests can be reserved.");
   const code=normalizeCode(letterCode);
   if(!/^[A-Z0-9]{1,12}$/.test(code))throw Error("Enter a letter code of 1–12 letters or digits.");
-  const allocationDate=today(),year=Number(allocationDate.slice(0,4)),reusable=records.filter(x=>available(x)&&x.year===year&&!records.some(y=>y.id!==x.id&&activeNumber(y)&&y.year===year&&y.seq===x.seq)).sort((a,b)=>a.seq-b.seq)[0];
-  if(reusable){
-   r.seq=reusable.seq;r.year=year;r.number=demoNumber(r.seq,code,allocationDate);reusable.reusedBy=r.id;
-   reusable.history.push(event("Number reused",reusable.number+" → "+r.number+" · Reassigned to "+r.id+" · Demo DCC admin"));
-  }else{
-   r.seq=Math.max(0,...records.filter(x=>x.year===year).map(x=>Number(x.seq)||0))+1;
-   r.year=year;r.number=demoNumber(r.seq,code,allocationDate);
-  }
-  r.letterCode=code;r.allocatedAt=stamp();r.status="Reserved";r.history.push(event("Number reserved",r.number+(reusable?" · Reused from "+reusable.id:"")+" · Demo DCC admin"));
+  const allocationDate=today(),year=Number(allocationDate.slice(0,4));
+  r.seq=Math.max(0,...records.filter(x=>x.year===year).map(x=>Number(x.seq)||0))+1;
+  r.year=year;r.number=demoNumber(r.seq,code,allocationDate);
+  r.letterCode=code;r.allocatedAt=stamp();r.status="Reserved";r.history.push(event("Number reserved",r.number+" · Demo DCC admin"));
  });
 }
 function issued(id){return change(id,r=>{if(r.status!=="Reserved")throw Error("Only reserved numbers may be issued.");r.status="Issued";r.history.push(event("Document issued","Demo DCC admin"))})}
 function rejectRequest(id,reason){return change(id,r=>{if(r.status!=="Pending Approval")throw Error("Only pending requests may be rejected.");r.status="Rejected";r.rejectReason=reason;r.history.push(event("Request rejected",reason+" · Demo DCC admin"))})}
 function requestReturn(id,reason){return change(id,r=>{if(r.status!=="Reserved")throw Error("Only an unused reserved number can be returned. Issued numbers cannot be reused.");r.status="Return Requested";r.returnReason=reason;r.unusedConfirmed=true;r.history.push(event("Return requested",reason+" · Employee confirmed number was unused"))})}
-function release(id){return change(id,r=>{if(r.status!=="Return Requested"||!r.unusedConfirmed)throw Error("An unused-number return request is required.");r.status="Available";r.history.push(event("Number released",r.number+" is available for reuse · Demo DCC admin"))})}
+function release(id){return change(id,r=>{if(r.status!=="Return Requested"||!r.unusedConfirmed)throw Error("An unused-number return request is required.");r.status="Obsolete";r.history.push(event("Number marked obsolete",r.number+" cannot be reused · Demo DCC admin"))})}
 function declineReturn(id,reason){return change(id,r=>{if(r.status!=="Return Requested")throw Error("No active return request.");r.status="Reserved";r.unusedConfirmed=false;r.history.push(event("Return declined",reason+" · Demo DCC admin"))})}
 const returnUrl=(id,token="")=>{
  const url=new URL("request.html",location.href);
@@ -154,7 +147,7 @@ function mountPublic(root){
  '<label>Request ID '+required+'<input name="id" required maxlength="40" value="'+esc(prefill)+'" placeholder="REQ-…" '+(live()?"readonly":"")+'></label>'+
  '<label>Reason for returning the number '+required+'<textarea name="reason" rows="3" required maxlength="400" placeholder="Explain why the letter was not used."></textarea></label>'+
  '<label class="req-check"><input type="checkbox" name="unused" required><span>I confirm that the reserved number has not been used on an official, signed, or distributed letter.</span></label>'+
- '<p class="req-note">DCC must approve the return before the number becomes available again. Issued numbers cannot be released.</p>'+widgetMarkup()+'<div class="req-alert" role="alert" id="req-error"></div><button class="req-button req-primary" type="submit">Submit return request</button></form></section>';
+ '<p class="req-note">DCC must approve the return before the number is marked obsolete. Issued numbers cannot be released.</p>'+widgetMarkup()+'<div class="req-alert" role="alert" id="req-error"></div><button class="req-button req-primary" type="submit">Submit return request</button></form></section>';
  function render(){
   removeChallenge();
   root.innerHTML='<h1 class="req-public-title">Letter Number Request</h1><p class="req-public-intro">Request a new letter number or return one that was reserved but never used. No DCC account is required.</p>'+disclaimer()+
@@ -164,7 +157,7 @@ function mountPublic(root){
  }
  function confirmation(r,returned,requesterName=""){
   removeChallenge();returnToken="";prefill="";submittedKey="";submittedPayload="";
-  root.innerHTML=disclaimer()+'<section class="req-card req-confirm"><div class="req-confirm-icon" aria-hidden="true">✓</div><h1 class="req-public-title">'+(returned?"Return requested":"Request submitted")+'</h1><p class="req-public-intro">'+(returned?"Your return request is waiting for DCC approval. The number is not available for reuse yet.":"Your request is recorded and awaiting DCC approval. Keep this Request ID for reference.")+'</p><div class="req-ticket">'+(!returned&&requesterName?'<div class="req-ticket-requester"><span class="req-note">REQUESTER NAME</span><strong>'+esc(requesterName)+'</strong></div>':"")+'<span class="req-note">REQUEST ID</span><strong>'+esc(r.id)+'</strong>'+pill(r.status)+'</div><button class="req-button req-primary" id="req-again">Back to request form</button></section>';
+  root.innerHTML=disclaimer()+'<section class="req-card req-confirm"><div class="req-confirm-icon" aria-hidden="true">✓</div><h1 class="req-public-title">'+(returned?"Return requested":"Request submitted")+'</h1><p class="req-public-intro">'+(returned?"Your return request is waiting for DCC approval. Once approved, this number will be obsolete and cannot be reused.":"Your request is recorded and awaiting DCC approval. Keep this Request ID for reference.")+'</p><div class="req-ticket">'+(!returned&&requesterName?'<div class="req-ticket-requester"><span class="req-note">REQUESTER NAME</span><strong>'+esc(requesterName)+'</strong></div>':"")+'<span class="req-note">REQUEST ID</span><strong>'+esc(r.id)+'</strong>'+pill(r.status)+'</div><button class="req-button req-primary" id="req-again">Back to request form</button></section>';
   root.querySelector("#req-again").onclick=()=>{tab="new";render()};
  }
  async function submit(ev){
@@ -234,9 +227,9 @@ function mountAdmin(container,opts={}){
   finally{busy=false;if(alive())render()}
  }
 
- function visible(records){const search=state.search.trim().toLowerCase();return records.filter(r=>(state.filter==="All statuses"||r.status===state.filter)&&(state.filter!=="Available"||available(r))&&[r.id,r.subject,r.department,r.name,r.type,r.number].join(" ").toLowerCase().includes(search))}
- function stats(records){return STATUSES.slice(0,5).map(s=>{const count=s==="Available"?records.filter(available).length:records.filter(r=>r.status===s).length;return '<button type="button" class="req-stat '+(state.filter===s?"active":"")+'" data-req-filter="'+s+'" aria-pressed="'+(state.filter===s)+'"><span class="req-stat-label"><span class="req-dot '+STATES[s]+'"></span>'+s+'</span><strong>'+count+'</strong></button>'}).join("")}
- function list(records){return records.length?records.map(r=>'<button type="button" class="req-list-item" data-req-select="'+esc(r.id)+'" aria-pressed="'+(state.selected===r.id)+'"><span><span class="req-list-subject">'+esc(r.subject)+'</span><span class="req-list-meta">'+esc(r.department)+' · '+esc(r.type)+' · '+fmt(r.date)+'</span><span class="req-list-id">'+esc(r.id)+(r.number?" · "+esc(r.number):"")+'</span></span><span>'+pill(r.reusedBy?"Available":r.status)+(r.reusedBy?'<span class="req-list-id">Reused</span>':'<span class="req-chevron" aria-hidden="true">›</span>')+'</span></button>').join(""):'<div class="req-empty">No requests match this filter.</div>'}
+ function visible(records){const search=state.search.trim().toLowerCase();return records.filter(r=>(state.filter==="All statuses"||r.status===state.filter)&&[r.id,r.subject,r.department,r.name,r.type,r.number].join(" ").toLowerCase().includes(search))}
+ function stats(records){return STATUSES.slice(0,5).map(s=>{const count=records.filter(r=>r.status===s).length;return '<button type="button" class="req-stat '+(state.filter===s?"active":"")+'" data-req-filter="'+s+'" aria-pressed="'+(state.filter===s)+'"><span class="req-stat-label"><span class="req-dot '+STATES[s]+'"></span>'+s+'</span><strong>'+count+'</strong></button>'}).join("")}
+ function list(records){return records.length?records.map(r=>'<button type="button" class="req-list-item" data-req-select="'+esc(r.id)+'" aria-pressed="'+(state.selected===r.id)+'"><span><span class="req-list-subject">'+esc(r.subject)+'</span><span class="req-list-meta">'+esc(r.department)+' · '+esc(r.type)+' · '+fmt(r.date)+'</span><span class="req-list-id">'+esc(r.id)+(r.number?" · "+esc(r.number):"")+'</span></span><span>'+pill(r.status)+(r.reusedBy?'<span class="req-list-id">Reused</span>':'<span class="req-chevron" aria-hidden="true">›</span>')+'</span></button>').join(""):'<div class="req-empty">No requests match this filter.</div>'}
  function detail(r){
   if(!r)return '<div class="req-card req-empty">Select a request to review its details.</div>';
   const items=[["Requester",r.name],["Department",r.department],["Letter type",r.type],...(r.letterCode?[["Letter code",r.letterCode]]:[]),["Letter date",fmt(r.date)],...(r.allocatedAt?[["Number reserved",time(r.allocatedAt)]]:[]),["WhatsApp",r.whatsapp||"Not provided (sample)"],["Submitted",time(r.created)]];
@@ -245,11 +238,11 @@ function mountAdmin(container,opts={}){
   if(status==="Pending Approval")actions='<button class="req-button req-danger" type="button" data-req-action="reject">Reject request</button><button class="req-button req-primary" type="button" data-req-action="reserve">Approve &amp; reserve</button>';
   if(status==="Reserved"){const link=returnUrl(r.id,r.returnToken);actions=(link?'<a class="req-button" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">Return form ↗</a>':"")+'<button class="req-button req-primary" type="button" data-req-action="issue" '+(isLive&&!r.mdlReady?'disabled title="Install the MDL migration first"':"")+'>Mark as issued</button>'}
   if(isLive&&status==="Issued"&&r.mdlReady)actions=r.mdlRecordId?'<button class="req-button" type="button" data-req-action="view-mdl">View in Document Register ↗</button>':'<button class="req-button req-primary" type="button" data-req-action="sync-mdl">Register in MDL</button>';
-  if(status==="Return Requested")actions='<button class="req-button" type="button" data-req-action="decline">Decline return</button><button class="req-button req-primary" type="button" data-req-action="release">Approve release</button>';
-  const hint=status==="Pending Approval"?(isLive?"A letter number will be reserved only after DCC approves this request.":"A demo number will be reserved only after DCC approves this request."):status==="Reserved"?"Reserved for this request; not yet issued.":status==="Issued"?(isLive?(r.mdlRecordId?"Officially issued and recorded in Document Register. This number cannot be reused.":"Officially issued. This number cannot be reused."):"Officially used in the demo. This number cannot be reused."):status==="Return Requested"?"A return is awaiting approval. This number remains reserved.":status==="Available"?(r.reusedBy?"Previously released and already reassigned to "+r.reusedBy+".":(available(r)?"Released after non-use confirmation; available for reuse.":"Released; not currently eligible for reuse.")):"This request was rejected.";
+  if(status==="Return Requested")actions='<button class="req-button" type="button" data-req-action="decline">Decline return</button><button class="req-button req-primary" type="button" data-req-action="release">Mark obsolete</button>';
+  const hint=status==="Pending Approval"?(isLive?"A letter number will be reserved only after DCC approves this request.":"A demo number will be reserved only after DCC approves this request."):status==="Reserved"?"Reserved for this request; not yet issued.":status==="Issued"?(isLive?(r.mdlRecordId?"Officially issued and recorded in Document Register. This number cannot be reused.":"Officially issued. This number cannot be reused."):"Officially used in the demo. This number cannot be reused."):status==="Return Requested"?"A return is awaiting approval. This number remains reserved.":status==="Obsolete"?(r.reusedBy?"Previously released and already reassigned to "+r.reusedBy+".":"Returned after non-use confirmation; obsolete and cannot be reused."):"This request was rejected.";
   return '<section class="req-card req-detail"><div class="req-detail-top"><div><div class="req-detail-id">'+esc(r.id)+'</div><h2>'+esc(r.subject)+'</h2></div>'+pill(status)+'</div><dl class="req-detail-grid">'+items.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>').join("")+'</dl>'+
   '<div class="req-number-box"><div class="req-note">Letter number</div><strong>'+esc(r.number||"Not allocated")+'</strong><p class="req-note">'+esc(hint)+'</p></div>'+
-  (r.returnReason&&["Return Requested","Available"].includes(status)?'<div class="req-return-note"><b>Return reason:</b> '+esc(r.returnReason)+'<br>Requester confirmed number was unused.</div>':"")+
+  (r.returnReason&&["Return Requested","Obsolete"].includes(status)?'<div class="req-return-note"><b>Return reason:</b> '+esc(r.returnReason)+'<br>Requester confirmed number was unused.</div>':"")+
   (r.rejectReason?'<div class="req-return-note"><b>Rejection reason:</b> '+esc(r.rejectReason)+'</div>':"")+
   (isLive&&["Reserved","Issued"].includes(status)&&!r.mdlReady?'<p class="req-alert">MDL integration is not installed. Ask DCC to complete the approved database migration.</p>':"")+
   (actions?'<div class="req-actions">'+actions+'</div>':"")+
@@ -306,12 +299,12 @@ function mountAdmin(container,opts={}){
  async function act(cmd){
   const r=isLive?detailLive:byId(state.selected);if(!r||r.id!==state.selected)return;
   try{
-   if(cmd==="reserve")confirmAction("Approve & reserve","Enter the letter code. The approval year and Roman month are assigned automatically; an eligible returned sequence from the same year is reused first.",v=>mutate("reserve",r,{p_letter_code:v.letterCode},()=>reserve(r.id,v.letterCode),"Reservation created. Review the WhatsApp draft."),{code:true,label:"Reserve number"});
+   if(cmd==="reserve")confirmAction("Approve & reserve","Enter the letter code. The approval year and Roman month are assigned automatically; returned numbers are never reused.",v=>mutate("reserve",r,{p_letter_code:v.letterCode},()=>reserve(r.id,v.letterCode),"Reservation created. Review the WhatsApp draft."),{code:true,label:"Reserve number"});
    if(cmd==="issue"){if(isLive&&!r.mdlReady)throw Error("Install the MDL migration first.");confirmAction("Mark document as issued","Only mark as issued once the reserved number has actually been used on an official letter. Issued numbers cannot be reused."+(isLive?" The document will be registered in MDL in the same transaction.":""),()=>mutate("issue",r,{p_confirm_used:true},()=>issued(r.id),isLive?"Issued and registered in MDL.":"Marked as issued."),{confirm:"I confirm the letter number has been used officially.",label:"Mark as issued"});}
    if(cmd==="sync-mdl"&&isLive&&r.mdlReady&&!r.mdlRecordId)confirmAction("Register previously issued letter","Create an MDL entry for this previously issued letter. Its original issue history and number remain unchanged.",()=>mutate("syncMdl",r,{},()=>r,"Registered in MDL."),{confirm:"I confirm that this issued letter belongs in the Document Register.",label:"Register in MDL"});
    if(cmd==="view-mdl"&&isLive&&r.mdlRecordId)window.dispatchEvent(new CustomEvent("dcc-open-document",{detail:{docNo:r.number}}));
    if(cmd==="reject")confirmAction("Reject request","Provide a reason to include in the WhatsApp reply.",v=>mutate("reject",r,{p_reason:v.reason.trim()},()=>rejectRequest(r.id,v.reason.trim()),"Rejection recorded. A WhatsApp draft is ready."),{reason:true,label:"Reject request"});
-   if(cmd==="release")confirmAction("Release reserved number","This will make the number eligible for reuse. The original request and its audit history remain visible.",()=>mutate("release",r,{p_confirm_unused:true},()=>release(r.id),"Number released."),{confirm:"I have verified that this number has never been used on an official letter.",label:"Release number"});
+   if(cmd==="release")confirmAction("Mark reserved number obsolete","This permanently retires the number; it cannot be reused. The original request and its audit history remain visible.",()=>mutate("release",r,{p_confirm_unused:true},()=>release(r.id),"Number marked obsolete."),{confirm:"I have verified that this number has never been used on an official letter.",label:"Mark obsolete"});
    if(cmd==="decline")confirmAction("Decline return","The number will remain reserved for the original request.",v=>mutate("decline",r,{p_reason:v.reason.trim()},()=>declineReturn(r.id,v.reason.trim()),"Return declined. Number remains reserved."),{reason:true,label:"Decline return"});
    if(cmd==="copy"){const message=root.querySelector("#req-msg").value;try{await navigator.clipboard.writeText(message);showNotice("Message copied.")}catch{const input=root.querySelector("#req-msg");input.focus();input.select();showNotice("Select and copy the message manually.")}}
    if(cmd==="whatsapp"){const url=waUrl(r,root.querySelector("#req-msg").value);if(url)window.open(url,"_blank","noopener,noreferrer")}
