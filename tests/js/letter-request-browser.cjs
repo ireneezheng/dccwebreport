@@ -99,8 +99,9 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
    let row={id,requester_name:"Mock employee",department:"Maintenance",letter_type:"Outgoing letter",subject:"Mock live queue",letter_date:"2026-12-29",status:"Pending Approval",whatsapp:"6281200000000",created_at:"2026-12-29T00:00:00Z"};
    const client={rpc:async(name,args)=>{
     if(name==="dcc_letter_admin_queue")return {data:[row]};
-    if(name==="dcc_letter_admin_detail")return {data:{...row,return_token:row.status==="Reserved"?token:null,history:[]}};
+    if(name==="dcc_letter_admin_detail")return {data:{...row,return_token:row.status==="Reserved"?token:null,mdl_record_id:row.status==="Issued"?"letter-request-"+id:null,history:[]}};
     if(name==="dcc_letter_reserve"){if(args.p_letter_code!=="GOV")return {error:{message:"Letter code missing"}};row={...row,status:"Reserved",letter_number:"TEST-SLK-KTG1-GEN-ST-LTR-GOV-2026-XII-1",letter_code:"GOV"};return {data:[{request_id:id}]}};
+    if(name==="dcc_letter_issue"){if(args.p_confirm_used!==true)return {error:{message:"Confirmation required"}};row={...row,status:"Issued"};return {data:null}};
     return {error:{message:"Unexpected RPC"}};
    }};
    window.DCCCloud={getUser:()=>({id:"mock-admin"}),isReady:()=>true,getRequestClient:()=>client};
@@ -111,6 +112,14 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   assert.equal(await la.locator(".req-number-box strong").innerText(),"TEST-SLK-KTG1-GEN-ST-LTR-GOV-2026-XII-1");
   assert.match(await la.locator("#req-msg").inputValue(),new RegExp("token="+TOKEN));
   assert.equal(await la.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v2")),null);
+  await la.getByRole("button",{name:"Mark as issued",exact:true}).click();
+  await la.getByRole("dialog").getByRole("checkbox").check();
+  await la.getByRole("dialog").getByRole("button",{name:"Mark as issued",exact:true}).click();
+  await la.getByRole("button",{name:"View in Document Register",exact:false}).waitFor();
+  assert.match(await la.locator(".req-number-box").innerText(),/recorded in Document Register/);
+  await la.evaluate(()=>{window.addEventListener("dcc-open-document",e=>{document.body.dataset.testMdlNumber=e.detail.docNo},{once:true})});
+  await la.getByRole("button",{name:"View in Document Register",exact:false}).click();
+  assert.equal(await la.locator("body").getAttribute("data-test-mdl-number"),"TEST-SLK-KTG1-GEN-ST-LTR-GOV-2026-XII-1");
   // An authorization failure must never populate the demo queue.
   await la.evaluate(()=>{
    window.DCCCloud={getUser:()=>({id:"mock-member"}),isReady:()=>true,getRequestClient:()=>({rpc:async()=>({error:{message:"Letter request administrator access required"}})})};

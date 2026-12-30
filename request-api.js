@@ -45,7 +45,7 @@
     date:r.letter_date,whatsapp:r.whatsapp,status:r.status,created:r.created_at,
     number:r.letter_number||"",letterCode:r.letter_code||"",allocatedAt:r.allocated_at||"",returnToken:r.return_token||"",returnReason:r.return_reason,
     unusedConfirmed:r.return_unused_confirmed,rejectReason:r.rejection_reason,reusedBy:r.reused_by,
-    isAvailable:r.is_available===true,
+    isAvailable:r.is_available===true,mdlReady:Object.prototype.hasOwnProperty.call(r,'mdl_record_id'),mdlRecordId:r.mdl_record_id||'',
     history:(r.history||[]).map(h=>({title:h.event_type,at:h.occurred_at,detail:[
       h.actor_name,h.details?.letter_number,h.details?.reassigned_letter_number?"Reassigned as "+h.details.reassigned_letter_number:null,h.details?.reason,h.details?.new_request_id?h.details.new_request_id:null,
       h.details?.reused_from_request_id?h.details.reused_from_request_id:null
@@ -63,7 +63,7 @@
   }
   async function detail(client,id){const record=await rpc(client,"dcc_letter_admin_detail",{p_request_id:id});if(!record?.id)throw Error("Request not found.");return mapRecord(record);}
   async function adminAction(client,action,id,params={}){
-    const names={reserve:"dcc_letter_reserve",issue:"dcc_letter_issue",reject:"dcc_letter_reject",release:"dcc_letter_release",decline:"dcc_letter_decline_return"};
+    const names={reserve:"dcc_letter_reserve",issue:"dcc_letter_issue",reject:"dcc_letter_reject",release:"dcc_letter_release",decline:"dcc_letter_decline_return",syncMdl:"dcc_letter_sync_issued"};
     if(!names[action])throw Error("Unknown request action.");
     const data=await rpc(client,names[action],{p_request_id:id,...params});
     return data;

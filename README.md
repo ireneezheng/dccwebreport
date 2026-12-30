@@ -49,3 +49,7 @@ The `qa-testing` branch adds automated regression coverage for previous DCC feat
 ## Annual letter number format
 
 The new staging migration [letter-requests-format.sql](supabase/letter-requests-format.sql) adds administrator-selected letter code, server approval year/month in WIB (Roman month), a shared annual counter, and same-year sequence reuse with historical number snapshots. Apply after the initial staging bootstrap/public migration, only before any numbers have been allocated. See the [numbering setup guide](documentation/letter-requests-backend.md#current-annual-numbering-format).
+
+## Automatic Document Register (MDL) — staging only
+
+Apply [letter-requests-mdl.sql](supabase/letter-requests-mdl.sql) in the existing staging project **after** the annual format migration. The migration refuses non-test series and unreconciled active-request collisions. It does not silently backfill historical issues. Newly issued letters generate exactly one MDL record in the same database transaction; previous issued test letters can be added explicitly with **Register in MDL**. See [MDL integration notes](documentation/letter-request-mdl.md) for setup, mapping, access rules and tests.

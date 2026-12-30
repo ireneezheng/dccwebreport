@@ -77,8 +77,8 @@ function overview(){
 }
 function documents(){
  let a=data.documents.filter(d=>(!filter||d.status===filter||d.direction===filter)&&[d.docNo,d.title,d.owner,d.department,d.category].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.registered||"").localeCompare(a.registered||""));
- return'<section class="panel"><div class="between"><h2>Document Register</h2><span class="small">'+num(a.length)+' records</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search number, title, PIC..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All statuses / directions</option>'+option([...docStatuses,"Internal","Incoming","Outgoing"],filter)+'</select>'+act("csv-docs","Export CSV")+"</div>"+
- table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo),'<span class="title">'+esc(d.title)+"</span>",esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
+ return'<section class="panel"><div class="between"><h2>Document Register</h2><span class="small">'+num(a.length)+' records</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search number, title, PIC..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All statuses / directions</option>'+option([...docStatuses,"Internal","Incoming","Outgoing","Unspecified"],filter)+'</select>'+act("csv-docs","Export CSV")+"</div>"+
+ table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo)+(d.sourceRequestId?'<div class="small">Letter request</div>':""),'<span class="title">'+esc(d.title)+"</span>",esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
 }
 function activities(){
  let a=data.activities.filter(d=>inside(d.date)&&(!filter||d.type===filter||d.status===filter)&&[d.type,d.docNo,d.requestor,d.notes].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
@@ -132,10 +132,10 @@ function closeModal(){cloud.setEditing(null);editing=null;pendingSave=false;dlg.
 function docEditor(id){
  const d=data.documents.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
  const body=[
- field("Document Number","docNo",d.docNo||"","text",true),field("Title","title",d.title||"","text",true),
+ (d.sourceRequestId?'<label>Document Number<input name="docNo" value="'+esc(d.docNo)+'" readonly required></label>':field("Document Number","docNo",d.docNo||"","text",true)),field("Title","title",d.title||"","text",true),
  selectField("Category","category",docTypes,d.category||docTypes[0]),
- selectField("Direction","direction",["Internal","Incoming","Outgoing"],d.direction||"Internal"),
- field("Revision","revision",d.revision||"00"),
+ selectField("Direction","direction",["Internal","Incoming","Outgoing","Unspecified"],d.direction||"Internal"),
+ field("Revision","revision",d.revision??"00"),
  selectField("Status","status",docStatuses,d.status||"Draft"),
  field("Owner / PIC","owner",d.owner||""),field("Department","department",d.department||""),
  field("Approver","approver",d.approver||""),
@@ -146,7 +146,7 @@ function docEditor(id){
  ];
  editing={kind:"doc",id:id||null,version:d._meta?.version??null};
  cloud.setEditing(id||null);
- openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
+ openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+(d.sourceRequestId?'<div class="notice"><b>From Letter Number Request</b> · Letter date: '+esc(fmt(d.letterDate))+' · The issued number is locked. Archive instead of deleting.</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id&&!d.sourceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
 }
 function actEditor(id){
  const a=data.activities.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
@@ -281,6 +281,7 @@ $("#period-prev").onclick=()=>{if(state==="ready")move(-1)};$("#period-next").on
 $("#backup-input").addEventListener("change",ev=>importJson(ev.target.files?.[0]));
 $("#data-menu").addEventListener("click",()=>{if(state==="ready")dataPanel()});
 dlg.addEventListener("close",()=>{editing=null;pendingSave=false;cloud.setEditing(null)});
+window.addEventListener("dcc-open-document",async ev=>{if(state!=="ready"||typeof ev.detail?.docNo!=="string")return;page="documents";filter="";search=ev.detail.docNo;render();try{await cloud.refresh()}catch(err){notice(err.message||"Unable to refresh Document Register","error")}});
 cloud.start({
  onData:records=>{data=records;if(state==="ready")render()},
  onStatus:o=>{state=o.state;message=o.detail||"";activeUser=o.user;activeName=o.displayName||"";presence=o.online||[];render()},

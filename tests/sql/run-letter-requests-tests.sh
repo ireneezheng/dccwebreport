@@ -105,3 +105,54 @@ if ! grep -q 'Only pending requests can be reserved' "$tmp/third-1" "$tmp/third-
 fi
 echo "PASS: overlapping reservations are unique; duplicate approval is blocked"
 
+
+# Install the REAL shared-workspace schema after legacy fixture tests.
+# The earlier fixture intentionally has only the columns used by legacy tests.
+psql_safe <<'SQL'
+alter table public.dcc_records
+ add column version integer not null default 1,
+ add column created_by uuid not null references auth.users(id),
+ add column updated_by uuid not null references auth.users(id),
+ add column created_at timestamptz not null default now(),
+ add column updated_at timestamptz not null default now();
+create schema realtime;
+create table realtime.messages(extension text);
+create function realtime.topic() returns text language sql as $$ select 'dcc-team-presence'::text $$;
+create publication supabase_realtime;
+SQL
+psql_safe -f supabase/schema.sql
+# Existing issued letter from before the migration must be reconciled explicitly.
+psql_safe <<SQL
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',true);
+select public.dcc_letter_issue('$first'::uuid,true);
+commit;
+SQL
+psql_safe -f supabase/letter-requests-mdl.sql
+psql_safe -f tests/sql/letter-requests-mdl-test.sql
+
+# Exercise cross-module locking with a genuine overlapping manual MDL write and approval.
+# A manual record takes the next unused sequence; reservation must wait and skip it.
+next_sequence="$(psql_safe -qAt -c "select next_sequence from public.dcc_letter_number_series where enabled")"
+manual_number="$(psql_safe -qAt -c "select public.dcc_letter_format_number('TEST-SLK-KTG1-GEN-ST-LTR-','MANUAL',(statement_timestamp() at time zone 'Asia/Jakarta')::date,$next_sequence)")"
+fourth="$(submit)"
+psql_safe <<SQL >"$tmp/mdl-manual" 2>&1 &
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',true);
+insert into public.dcc_records(id,kind,payload,created_by,updated_by)
+ values('manual-concurrency','doc',jsonb_build_object('docNo','$manual_number'),
+ '20000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001');
+select pg_sleep(2);
+commit;
+SQL
+one=$!
+sleep 0.3
+reserve "$fourth" "20000000-0000-0000-0000-000000000002" 0 >"$tmp/mdl-reserve" 2>&1 &
+two=$!
+wait "$one"
+wait "$two"
+actual="$(psql_safe -qAt -c "select n.sequence_no from public.dcc_letter_requests r join public.dcc_letter_numbers n on n.id=r.number_id where r.id='$fourth'")"
+[[ "$actual" == "$((next_sequence+1))" ]] || { echo 'FAIL: cross-module sequence collision'; exit 1; }
+echo 'PASS: manual MDL write and concurrent approval use distinct annual sequences'

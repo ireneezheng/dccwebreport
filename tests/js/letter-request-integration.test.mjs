@@ -72,8 +72,10 @@ test('client adapter requires explicit live configuration and maps queue/detail 
  const record={id:ID,requester_name:'Employee',letter_type:'Letter',letter_date:'2027-01-01',status:'Reserved',letter_number:'TEST-01',is_available:false};
  const client={rpc:async(name,params)=>{calls.push([name,params]);return {data:name==='dcc_letter_admin_queue'?[record]:name==='dcc_letter_admin_detail'?{...record,return_token:TOKEN,history:[{event_type:'Reserved',actor_name:'Admin',details:{letter_number:'TEST-01'}}]}:null,error:null}}};
  assert.equal((await api.queue(client))[0].returnToken,'');
- const detail=await api.detail(client,ID);assert.equal(detail.returnToken,TOKEN);assert.equal(detail.history[0].title,'Reserved');
+ const detail=await api.detail(client,ID);assert.equal(detail.returnToken,TOKEN);assert.equal(detail.history[0].title,'Reserved');assert.equal(detail.mdlReady,false);
+ const registered=api.mapRecord({...record,status:'Issued',mdl_record_id:'letter-request-'+ID});assert.equal(registered.mdlReady,true);assert.equal(registered.mdlRecordId,'letter-request-'+ID);
  await api.adminAction(client,'reserve',ID,{p_letter_code:'GOV'});assert.deepEqual(calls.at(-1),['dcc_letter_reserve',{p_request_id:ID,p_letter_code:'GOV'}]);
  await api.adminAction(client,'issue',ID,{p_confirm_used:true});assert.deepEqual(calls.at(-1),['dcc_letter_issue',{p_request_id:ID,p_confirm_used:true}]);
+ await api.adminAction(client,'syncMdl',ID);assert.deepEqual(calls.at(-1),['dcc_letter_sync_issued',{p_request_id:ID}]);
  await assert.rejects(api.queue({rpc:async()=>({error:{message:'Access required'}})}),/Access required/);
 });
