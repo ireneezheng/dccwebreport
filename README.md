@@ -53,3 +53,7 @@ The new staging migration [letter-requests-format.sql](supabase/letter-requests-
 ## Automatic Document Register (MDL) — staging only
 
 Apply [letter-requests-mdl.sql](supabase/letter-requests-mdl.sql) in the existing staging project **after** the annual format migration. The migration refuses non-test series and unreconciled active-request collisions. It does not silently backfill historical issues. Newly issued letters generate exactly one MDL record in the same database transaction; previous issued test letters can be added explicitly with **Register in MDL**. See [MDL integration notes](documentation/letter-request-mdl.md) for setup, mapping, access rules and tests.
+
+## Zoom Meeting Request — UI preview
+
+The employee form `request-zoom.html` and the **Requests → Zoom meetings** admin view support synthetic meeting requests, same-day WIB start/end times, participants, translator/recording requirements, approval, request revision, cancellation, and status history. The standalone `request-zoom-admin.html` is also a browser-local mock. The demo checks overlap against approved demo meetings only; it assumes a single shared schedule. It does not contact Supabase, create Zoom links, send WhatsApp messages, or create Outlook calendar events. Never enter real meeting information. Working-hours messages, on-duty admin routing, calendar/resource availability and production permissions require a separate backend integration and UAT. Dedicated logic and browser regression tests run with the Letter Request QA workflow.
