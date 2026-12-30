@@ -1,6 +1,6 @@
 # DCC Workspace — regression QA
 
-The `qa-testing` branch extends the request-branch development snapshot. The suite uses only synthetic data, disposable local PostgreSQL databases, or mocked network/authentication. It does not write to the live Supabase project, publish the site, or merge another branch.
+The workspace suite runs on request, QA, release and main development lines. The suite uses only synthetic data, disposable local PostgreSQL databases, or mocked network/authentication. It does not write to the live Supabase project, publish the site, or merge another branch.
 
 ## Coverage
 
@@ -12,7 +12,7 @@ The `qa-testing` branch extends the request-branch development snapshot. The sui
 | Collaboration | Real database optimistic-update collision using two overlapping transactions, audit actor/version stamps, client-side conflict handling, presence policy and mocked realtime refresh |
 | Reports & exports | Weekly/monthly/yearly totals, week crossing New Year, ongoing work included, empty reports, pagination, CSV/JSON backup, import duplicate handling; actual XLSX/PPTX file generation with pinned website library versions |
 | Access control | Anonymous/uninvited accounts, RLS, audit immutability, private presence permissions, late response after sign-out |
-| Letter Number Request | The existing request backend, API, and browser regression suite runs on this QA branch as well |
+| Letter Number Request | The separate request backend, API, and browser regression suite runs with the same candidate snapshot |
 
 ## Regression defects identified during test development
 
@@ -20,7 +20,7 @@ The `qa-testing` branch extends the request-branch development snapshot. The sui
 - **PowerPoint detail truncation:** earlier export code showed only the first 11 document records and first 11 activity records without continuation slides. The regression test uses 24 records in each category; `exports.js` now paginates every detail row without duplicating totals, and returns its asynchronous write promise.
 - **Invalid ISO dates:** the earlier date parser accepted syntactically formatted but non-existent ISO dates (e.g. 2026-02-31). The parser in `account-app.js` now validates the calendar for both supported date formats; the browser regression checks this.
 
-These minimal fixes are isolated in the QA branch for review, not deployed to the production site.
+The request snapshot includes the QA fixes. Current staging test findings do not authorize production deployment.
 
 ## Running the tests
 
@@ -33,3 +33,8 @@ These minimal fixes are isolated in the QA branch for review, not deployed to th
 ## Still requires live test-project validation
 
 The mocked login tests do not prove that the real Google OAuth redirect, real credentials, invitation delivery, or real Supabase HTTP/Realtime channel is correctly configured. The PostgreSQL fixture exercises authorization and data behavior but cannot emulate every hosted platform setting. The browser and export tests verify functionality and content, not full visual fidelity or exhaustive security penetration testing. Real Supabase end-to-end testing remains a separate staged task.
+
+
+## Production release check
+
+The production config guard rejects staging URLs, demo modes, mismatched API projects, and a missing production Turnstile site key on main-targeted PRs and main pushes. The workspace SQL suite runs the read-only production preflight against a disposable schema. Refer to [production readiness](production-readiness.md) before any real migration.

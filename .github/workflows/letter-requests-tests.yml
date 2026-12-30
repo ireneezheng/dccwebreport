@@ -1,7 +1,7 @@
 name: Letter request database tests
 on:
   push:
-    branches: [request, qa-testing]
+    branches: [request, qa-testing, main, "release/**"]
     paths:
       - 'supabase/letter-requests*.sql'
       - 'supabase/zoom-requests.sql'
@@ -19,7 +19,7 @@ on:
       - 'tests/sql/**'
       - '.github/workflows/letter-requests-tests.yml'
   pull_request:
-    branches: [request, qa-testing]
+    branches: [request, qa-testing, main]
     paths:
       - 'supabase/letter-requests*.sql'
       - 'supabase/zoom-requests.sql'
