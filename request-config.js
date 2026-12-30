@@ -2,6 +2,8 @@
 // To test live mode, follow documentation/letter-requests-backend.md on a TEST project.
 window.DCC_REQUESTS_CONFIG = {
   mode: "demo",
+  zoomMode: "demo",
   approvedProjectUrl: "",
   turnstileSiteKey: ""
 };
+

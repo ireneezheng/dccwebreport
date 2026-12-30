@@ -99,7 +99,7 @@ function header(){
  $("#period-prev").disabled=$("#period-next").disabled=!isReady;
  const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports",requests:"Incoming Requests"};
  $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="onboarding"?"Create your DCC account":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
- $("#page-subtitle").textContent=isReady?(page==="requests"?(requestPanel==="zoom"?"Review demo Zoom meeting requests and scheduling conflicts.":"Review letter number requests and manage reservations."):"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
+ $("#page-subtitle").textContent=isReady?(page==="requests"?(requestPanel==="zoom"?(window.DCCZoom?.mode()==="live"?"Review Zoom meeting requests and manage scheduling accounts.":"Review demo Zoom meeting requests and scheduling conflicts."):"Review letter number requests and manage reservations."):"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
  const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
  $("#periodbar").style.display=isReady&&page!=="requests"?"":"none";
  $("#data-menu").disabled=!isReady;$("#data-menu").textContent="Data & Backup";
@@ -123,13 +123,13 @@ function deniedScreen(){
 function accountSettings(){
  openModal("My account · "+esc(activeName),'<p>Your credentials are protected by Supabase Authentication. Changes to the username will update its display in the DCC workspace.</p><form id="username-form"><label>New username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="username" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" minlength="3" maxlength="24" required value="'+esc(activeName)+'"></label><button type="submit" class="primary">Update username</button></form><hr><form id="password-form"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="128" required></label><button type="submit">Change password</button></form><p class="small">For additional security, sign out when finished on a shared computer.</p><p id="account-form-error" class="error-text" role="alert"></p>');
 }
-function clearRequestModule(host){if(!host)return;host._reqMount?.cleanup?.();host._reqMount=null;window.DCCZoomPreview?.unmountAdmin(host)}
+function clearRequestModule(host){if(!host)return;host._reqMount?.cleanup?.();host._reqMount=null;window.DCCZoom?.unmountAdmin(host)}
 function renderRequests(){
  const app=$("#app");let host=$("#request-module");
- if(!host){app.innerHTML='<div class="req-service-switch" role="tablist" aria-label="Request service"><button type="button" role="tab" data-request-panel="letters">Letter numbers</button><button type="button" role="tab" data-request-panel="zoom">Zoom meetings <span class="req-preview-label">Preview</span></button></div><div id="request-module"></div>';host=$("#request-module");app.querySelectorAll("[data-request-panel]").forEach(b=>b.onclick=()=>{requestPanel=b.dataset.requestPanel;render()})}
+ if(!host){app.innerHTML='<div class="req-service-switch" role="tablist" aria-label="Request service"><button type="button" role="tab" data-request-panel="letters">Letter numbers</button><button type="button" role="tab" data-request-panel="zoom">Zoom meetings'+(window.DCCZoom?.mode()==="live"?"":' <span class="req-preview-label">Preview</span>')+'</button></div><div id="request-module"></div>';host=$("#request-module");app.querySelectorAll("[data-request-panel]").forEach(b=>b.onclick=()=>{requestPanel=b.dataset.requestPanel;render()})}
  app.querySelectorAll("[data-request-panel]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.requestPanel===requestPanel)));
  if(host.dataset.variant!==requestPanel){clearRequestModule(host);host.replaceChildren();host.dataset.variant=requestPanel}
- if(requestPanel==="zoom")window.DCCZoomPreview.mountAdmin(host);else window.DCCRequests.mountAdmin(host);
+ if(requestPanel==="zoom")window.DCCZoom.mountAdmin(host);else window.DCCRequests.mountAdmin(host);
 }
 function render(){
  header();
@@ -299,4 +299,5 @@ cloud.start({
 }).catch(err=>{state="error";message=err.message||String(err);render()});
 render();
 })();
+
 

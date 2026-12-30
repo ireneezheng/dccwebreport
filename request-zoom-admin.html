@@ -12,7 +12,12 @@
 <body>
 <header class="req-top"><div class="req-top-inner"><a class="req-brand" href="index.html"><span class="req-brand-mark">D</span><span>DCC<span class="req-brand-light">Workspace</span><small>Document Control</small></span></a><a class="req-link" href="index.html">Back to workspace</a></div></header>
 <main class="shell main req-standalone"><section class="page-heading"><div><div class="eyebrow">DOCUMENT CONTROL</div><h1>Zoom Meeting Requests</h1><p>Review meeting requests and scheduling conflicts in the local demo.</p></div><div class="heading-actions"><a href="request-zoom.html" class="req-button req-primary" target="_blank" rel="noopener">Open employee form ↗</a></div></section><nav class="req-service-switch" aria-label="Request service"><a href="request-admin.html">Letter numbers</a><a href="request-zoom-admin.html" aria-current="page">Zoom meetings <span class="req-preview-label">Preview</span></a></nav><div id="zoom-admin"></div></main>
+<script src="config.js"></script>
+<script src="request-config.js"></script>
 <script src="request-zoom.js"></script>
-<script>window.DCCZoomPreview.mountAdmin(document.getElementById("zoom-admin"));</script>
+<script src="request-zoom-api.js"></script>
+<script src="request-zoom-live.js"></script>
+<script>if(window.DCCZoom.mode()==="live") document.querySelector(".page-heading p").textContent="Manage live meeting requests in the signed-in workspace.";window.DCCZoom.mountAdmin(document.getElementById("zoom-admin"));</script>
 </body>
 </html>
+

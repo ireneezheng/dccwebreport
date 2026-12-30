@@ -20,9 +20,11 @@
 <footer class="req-public-footer">PT SKS Listrik Kalimantan · Document Control</footer>
 <script src="config.js"></script>
 <script src="request-config.js"></script>
+<script>if(window.DCC_REQUESTS_CONFIG?.zoomMode==="live") document.querySelectorAll(".req-service-switch .req-preview-label").forEach(e=>e.remove());</script>
 <script src="request-api.js"></script>
 <script src="request-ui.js"></script>
 <script>window.DCCRequests.mountPublic(document.getElementById("request-public"));</script>
 </body>
 </html>
+
 

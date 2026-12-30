@@ -114,3 +114,8 @@
 #zoom-status-select{margin:7px 0 13px}
 #zoom-revise{margin-top:13px}
 @media(max-width:700px){.zoom-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.req-service-switch>a,.req-service-switch>button{padding:9px 7px}}
+
+/* Live Zoom account management */
+.zoom-account-form{padding:12px 0;max-width:680px}
+.zoom-account-form .req-button{align-self:flex-start}
+#zoom-private-link{overflow-wrap:anywhere;min-height:72px;word-break:break-all}
