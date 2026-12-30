@@ -161,9 +161,9 @@ function mountPublic(root){
   root.querySelectorAll("[data-req-tab]").forEach(b=>b.onclick=()=>{if(!pending){tab=b.dataset.reqTab;render()}});
   const form=root.querySelector("form");if(form){form.onsubmit=submit;setFormPending(false);void setupChallenge()}
  }
- function confirmation(r,returned){
+ function confirmation(r,returned,requesterName=""){
   removeChallenge();returnToken="";prefill="";submittedKey="";submittedPayload="";
-  root.innerHTML=disclaimer()+'<section class="req-card req-confirm"><div class="req-confirm-icon" aria-hidden="true">✓</div><h1 class="req-public-title">'+(returned?"Return requested":"Request submitted")+'</h1><p class="req-public-intro">'+(returned?"Your return request is waiting for DCC approval. The number is not available for reuse yet.":"Your request is recorded and awaiting DCC approval. Keep this Request ID for reference.")+'</p><div class="req-ticket"><span class="req-note">REQUEST ID</span><strong>'+esc(r.id)+'</strong>'+pill(r.status)+'</div><button class="req-button req-primary" id="req-again">Back to request form</button></section>';
+  root.innerHTML=disclaimer()+'<section class="req-card req-confirm"><div class="req-confirm-icon" aria-hidden="true">✓</div><h1 class="req-public-title">'+(returned?"Return requested":"Request submitted")+'</h1><p class="req-public-intro">'+(returned?"Your return request is waiting for DCC approval. The number is not available for reuse yet.":"Your request is recorded and awaiting DCC approval. Keep this Request ID for reference.")+'</p><div class="req-ticket">'+(!returned&&requesterName?'<div class="req-ticket-requester"><span class="req-note">REQUESTER NAME</span><strong>'+esc(requesterName)+'</strong></div>':"")+'<span class="req-note">REQUEST ID</span><strong>'+esc(r.id)+'</strong>'+pill(r.status)+'</div><button class="req-button req-primary" id="req-again">Back to request form</button></section>';
   root.querySelector("#req-again").onclick=()=>{tab="new";render()};
  }
  async function submit(ev){
@@ -179,8 +179,8 @@ function mountPublic(root){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date))throw Error("Select the letter date.");
     if(live()){
      const serialized=JSON.stringify(v);if(serialized!==submittedPayload||!submittedKey){submittedKey=crypto.randomUUID();submittedPayload=serialized}
-     confirmation(await API.employee("submit",v,challenge,submittedKey),false);
-    }else{const r={...v,id:makeId(),status:"Pending Approval",created:stamp(),history:[event("Request submitted",v.name)]};const records=read();records.unshift(r);write(records);confirmation(r,false)}
+     confirmation(await API.employee("submit",v,challenge,submittedKey),false,v.name);
+    }else{const r={...v,id:makeId(),status:"Pending Approval",created:stamp(),history:[event("Request submitted",v.name)]};const records=read();records.unshift(r);write(records);confirmation(r,false,v.name)}
    }else{
     const reason=values.reason.trim(),id=values.id.trim();
     if(!reason||!values.unused)throw Error("A reason and confirmation of non-use are required.");

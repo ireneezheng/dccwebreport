@@ -18,8 +18,8 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   const dp=await demo.newPage(),da=await demo.newPage();
   await dp.clock.setFixedTime(new Date("2026-11-29T07:00:00Z"));await da.clock.setFixedTime(new Date("2026-11-29T07:00:00Z"));
   await dp.goto(base+"request.html");await da.goto(base+"request-admin.html");
-  const fill=async(page,subject)=>{
-   await page.getByLabel("Full name").fill("Mock employee");
+  const fill=async(page,subject,name="Mock employee")=>{
+   await page.getByLabel("Full name").fill(name);
    await page.getByLabel("Department").fill("Maintenance");
    await page.getByLabel("Letter type").selectOption("Outgoing letter");
    await page.getByLabel("Subject").fill(subject);
@@ -27,6 +27,10 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
    await page.getByLabel("WhatsApp number").fill("081200000000");
    await page.getByRole("button",{name:"Submit request",exact:true}).click();
    await page.getByRole("heading",{name:"Request submitted"}).waitFor();
+   const requester=page.locator(".req-ticket-requester");
+   assert.equal(await requester.locator("strong").innerText(),name.trim());
+   assert.equal(await requester.locator("strong *").count(),0);
+   assert.ok(await page.locator(".req-ticket").innerText().then(s=>s.includes("REQUEST ID")));
   };
   await fill(dp,"Demo browser check");
   await da.getByRole("button",{name:/Demo browser check/}).click();
@@ -43,7 +47,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   assert.match(await da.locator(".req-number-box").innerText(),/available for reuse/);
   // Reuse across months and categories: same annual sequence, new rendering.
   await dp.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));await da.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
-  await dp.goto(base+"request.html");await fill(dp,"Reused December request");
+  await dp.goto(base+"request.html");await fill(dp,"Reused December request","Another employee");
   await da.getByRole("button",{name:/Reused December request/}).click();
   await da.getByRole("button",{name:"Approve & reserve"}).click();
   await da.getByLabel("Letter code").fill("GEN");
@@ -84,7 +88,11 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await lp.getByRole("button",{name:"Retry security verification"}).click();
   await lp.waitForFunction(()=>!document.querySelector('#req-submit button[type="submit"]').disabled);
   assert.equal(await lp.getByLabel("Subject").inputValue(),"Preserved test data");
-  await fill(lp,"Live mock");
+  await fill(lp,"Live mock","Mock <b>employee</b>");
+  assert.ok(await lp.locator(".req-ticket").innerText().then(s=>s.includes(ID)));
+  await lp.getByRole("button",{name:"Back to request form"}).click();
+  assert.equal(await lp.getByLabel("Full name").inputValue(),"");
+  assert.equal(await lp.locator(".req-ticket-requester").count(),0);
   assert.equal(calls[0].action,"submit");assert.match(calls[0].requestKey,/^[0-9a-f-]{36}$/);
   assert.equal(await lp.evaluate(()=>localStorage.getItem("dcc-request-ui-preview-v2")),null);
   await lp.goto(base+"request.html#return="+ID+"&token="+TOKEN);
@@ -92,6 +100,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   assert.equal(new URL(lp.url()).hash,"");
   await lp.getByLabel("Reason for returning the number").fill("Mock return");await lp.getByRole("checkbox").check();
   await lp.getByRole("button",{name:"Submit return request"}).click();await lp.getByRole("heading",{name:"Return requested",exact:true}).waitFor();
+  assert.equal(await lp.locator(".req-ticket-requester").count(),0);
   assert.equal(calls[1].action,"return");assert.equal(calls[1].payload.token,TOKEN);
   const la=await live.newPage();await la.goto(base+"request-admin.html");await la.getByRole("heading",{name:"Sign in to DCC"}).waitFor();
   // Simulate the existing authenticated DCC session with an in-memory RPC server.
@@ -127,6 +136,6 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   });
   await la.getByRole("heading",{name:"Unable to load live requests"}).waitFor();
   assert.equal(await la.locator(".req-list-item").count(),0);
-  await live.close();console.log("PASS: live employee/admin browser integration, protected return link, denied access and no demo fallback (mocked backend)");
+  await live.close();console.log("PASS: requester name in demo and live submission receipts, safe escaping, cleared on back, protected return and admin flow (mocked backend)");
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

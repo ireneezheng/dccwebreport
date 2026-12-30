@@ -41,6 +41,8 @@
 .req-confirm-icon{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#e5f8ef;color:#087856;font-size:29px;margin:0 auto 15px}
 .req-ticket{padding:15px;border:1px solid var(--req-border);background:#f8faff;border-radius:12px;margin:21px 0;text-align:center}
 .req-ticket strong{font-size:21px;display:block;margin:6px 0;letter-spacing:.3px;overflow-wrap:anywhere}
+.req-ticket-requester{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--req-border)}
+.req-ticket-requester strong{font-size:19px;letter-spacing:normal;margin-bottom:0}
 .req-alert{font-size:13px;color:#b42318;line-height:1.5;margin:0}
 .req-alert:empty{display:none}
 .req-admin{margin-top:18px}
