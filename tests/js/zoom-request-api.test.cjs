@@ -20,3 +20,12 @@ test("RPC uses version guard, account settings and allocated-resource conflict c
  assert.deepEqual(api.freeAccounts(accounts,[api.mapRecord(row)],{id:"two",date:"2027-01-01",start:"09:30",end:"10:30"}).map(a=>a.id),["b"]);
  assert.deepEqual(api.freeAccounts(accounts,[api.mapRecord(row)],{id:"two",date:"2027-01-01",start:"10:00",end:"11:00"}).map(a=>a.id),["a","b"]);
 });
+test("manual Zoom invitation parses attendee link, matching meeting ID and passcode; excludes start tokens and arbitrary domains",async()=>{
+ const u="https://us06web.zoom.us/j/12345678901?pwd=TEST_ONLY";
+ assert.deepEqual(api.parseInvitation("Join Zoom Meeting\n"+u+"\nMeeting ID: 123 4567 8901\nPasscode: test-pass"),{joinUrl:u,meetingId:"12345678901",passcode:"test-pass"});
+ assert.equal(api.parseInvitation(u).passcode,"");
+ for(const x of ["https://evil.example/j/12345678901","https://zoom.us/s/12345678901?zak=host","https://zoom.us/j/12345678901?zak=host",u+"\nMeeting ID: 99999999999",u+"\nhttps://zoom.us/j/12345678902"])assert.throws(()=>api.parseInvitation(x));
+ const calls=[],row={id:"one",version:3,payload:{title:"Test"},status:"Approved",manual_meeting:{join_url:u,meeting_id:"12345678901",passcode:"test-pass"}};
+ const r=await api.saveInvitation({rpc:async(n,p)=>{calls.push([n,p]);return {data:row,error:null}}},{id:"one",version:2},api.parseInvitation(u));
+ assert.equal(r.manualMeeting.joinUrl,u);assert.deepEqual(calls[0],["dcc_zoom_save_manual_meeting",{p_id:"one",p_version:2,p_join_url:u,p_meeting_id:"12345678901",p_passcode:""}]);
+});

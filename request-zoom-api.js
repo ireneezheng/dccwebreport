@@ -12,7 +12,7 @@
  function privateLink(c,base){if(!validCode(c))throw Error("Invalid private link");const u=new URL(base);u.search="";u.hash=new URLSearchParams({id:c.id,token:c.token}).toString();return u.href}
  function validCode(c){return !!c&&UUID.test(c.id||"")&&TOKEN.test(c.token||"")}
  function parseLink(value,base){try{const expected=new URL(base),u=new URL(value,base);if(u.origin!==expected.origin||u.pathname!==expected.pathname||u.username||u.password)return null;const h=new URLSearchParams(u.hash.slice(1)),c={id:h.get("id")?.toLowerCase(),token:h.get("token")?.toLowerCase()};return validCode(c)?c:null}catch{return null}}
- function mapRecord(r){if(!r?.id||!r.payload||!Number.isInteger(r.version))throw Error("Invalid Zoom response.");return {...r.payload,id:r.id,status:r.status,version:r.version,accountId:r.account_id,assignedLabel:r.assigned_label,createdAt:r.created_at,updatedAt:r.updated_at,reason:r.reason||"",history:(r.history||[]).map(h=>({title:h.event,actor:h.actor_name,at:h.occurred_at,detail:h.detail||""}))}}
+ function mapRecord(r){if(!r?.id||!r.payload||!Number.isInteger(r.version))throw Error("Invalid Zoom response.");return {...r.payload,id:r.id,status:r.status,version:r.version,accountId:r.account_id,assignedLabel:r.assigned_label,createdAt:r.created_at,updatedAt:r.updated_at,reason:r.reason||"",manualMeeting:r.manual_meeting?{joinUrl:r.manual_meeting.join_url,meetingId:r.manual_meeting.meeting_id,passcode:r.manual_meeting.passcode||"",updatedAt:r.manual_meeting.updated_at}:null,history:(r.history||[]).map(h=>({title:h.event,actor:h.actor_name,at:h.occurred_at,detail:h.detail||""}))}}
  async function employee(action,payload,challenge){
   const c=config();
   if(!["submit","status","resubmit"].includes(action)||!validCode(payload)||!challenge)throw Error("A valid request link and security verification are required.");
@@ -29,8 +29,22 @@
  async function detail(client,id){return mapRecord(await rpc(client,"dcc_zoom_admin_detail",{p_id:id}))}
  async function action(client,r,operation,reason=""){return mapRecord(await rpc(client,"dcc_zoom_admin_action",{p_id:r.id,p_version:r.version,p_action:operation,p_reason:reason}))}
  async function reviseSchedule(client,r,schedule,reason){return mapRecord(await rpc(client,"dcc_zoom_admin_revise_schedule",{p_id:r.id,p_version:r.version,p_date:schedule.date,p_start:schedule.start,p_end:schedule.end,p_reason:reason}))}
+ function parseInvitation(value){
+  const raw=String(value||"").trim();if(!raw||raw.length>12000)throw Error("Paste the Zoom invitation or attendee join link.");
+  const matches=raw.match(/https:\/\/[^\s<>"']+/gi)||[];
+  const candidates=matches.map(x=>x.replace(/[),.;]+$/,"")).filter(x=>/^https:\/\/([a-zA-Z0-9-]+\.)*zoom\.us\/j\/[0-9]{9,11}(\?[a-zA-Z0-9._~%=&+-]+)?$/.test(x)&&!/[?&](zak|start_url|token|access_token)=/i.test(x));
+  if(!candidates.length)throw Error("No valid Zoom attendee join link found. Copy the invitation, not the host start link.");
+  const links=[...new Set(candidates)];if(links.length!==1)throw Error("More than one Zoom join link found. Paste only the invitation for this meeting.");
+  const joinUrl=links[0],meetingId=joinUrl.match(/\/j\/([0-9]{9,11})/)[1];
+  const line=raw.match(/^\s*Meeting ID\s*:\s*([0-9 -]+)\s*$/im);
+  if(line&&line[1].replace(/[^0-9]/g,"")!==meetingId)throw Error("Meeting ID does not match the join link.");
+  const passcode=(raw.match(/^\s*(?:Passcode|Password)\s*:[ \t]*([^\r\n]*)/im)?.[1]||"").trim();
+  if(passcode.length>100||/[\x00-\x1f\x7f]/.test(passcode))throw Error("Check the meeting passcode.");
+  return {joinUrl,meetingId,passcode};
+ }
+ async function saveInvitation(client,r,invitation){return mapRecord(await rpc(client,"dcc_zoom_save_manual_meeting",{p_id:r.id,p_version:r.version,p_join_url:invitation.joinUrl,p_meeting_id:invitation.meetingId,p_passcode:invitation.passcode}))}
  async function accounts(client){const list=await rpc(client,"dcc_zoom_accounts_list");if(!Array.isArray(list))throw Error("Invalid account list.");return list}
  async function saveAccount(client,id,label,active){return rpc(client,"dcc_zoom_account_save",{p_id:id||null,p_label:label,p_active:active})}
  function freeAccounts(accounts,rows,r){return accounts.filter(a=>a.active&&!rows.some(m=>m.id!==r.id&&m.status==="Approved"&&m.accountId===a.id&&m.date===r.date&&m.start<r.end&&r.start<m.end))}
- return {mode,config,credentials,privateLink,parseLink,validCode,mapRecord,employee,queue,detail,action,reviseSchedule,accounts,saveAccount,freeAccounts};
+ return {mode,config,credentials,privateLink,parseLink,validCode,mapRecord,employee,queue,detail,action,reviseSchedule,parseInvitation,saveInvitation,accounts,saveAccount,freeAccounts};
 });
