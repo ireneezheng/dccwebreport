@@ -1,0 +1,35 @@
+# Zoom Meeting Requests — staging backend
+
+This phase adds the scheduling database and protected public gateway, not a Zoom API or Outlook connection. The existing Zoom preview remains unchanged until the migration and gateway are verified. Use only synthetic data on staging.
+
+## Setup order
+
+1. Confirm the Supabase project is **dcc-workspace-staging**, not the production DCC project. Existing letter request schema, public rate limiter and administrator allowlist must already be installed.
+2. Open `supabase/zoom-requests.sql` on branch `request`, open Raw, copy the entire file into a new SQL Editor query, and run once. The result should say `DCC STAGING Zoom schema installed (1 active account on first install)`. The transaction is additive; rerunning does not change existing account settings.
+3. Verify in SQL Editor:
+
+   ```sql
+   select label, active from public.dcc_zoom_accounts order by id;
+   select relname, relrowsecurity
+   from pg_class
+   where relname in ('dcc_zoom_accounts','dcc_zoom_requests','dcc_zoom_history','dcc_zoom_account_history')
+   order by relname;
+   ```
+
+   On first installation, Zoom Account 1 is active, Zoom Account 2 inactive, and all four RLS values true. These labels are placeholders, not actual Zoom accounts.
+4. Deploy a separate Edge Function named `dcc-zoom-request`, using the two files from `supabase/functions/dcc-zoom-request/`: `index.ts` and `handler.mjs`. Do not modify the existing letter request function. Keep `DCC_ZOOM_REQUESTS_ENABLED=false` until the public UI and staging tests are ready. The gateway uses the established Turnstile secret, allowed origins and rate pepper (with distinct Zoom rate-limit buckets); Supabase service key stays server-side. The public gateway performs origin allowlisting, action/hostname-bound Turnstile verification and rate limiting before service-role-only RPC calls. When connecting the public form, configure the gateway to allow pre-login requests with Turnstile rather than requiring a legacy user JWT, and verify the new calls before enabling.
+5. After gateway and SQL verification, wire the frontend to the dedicated Zoom API. Enable only the staging configuration; the original `main` branch remains unchanged.
+
+## Authorization and scheduling
+
+- The same allowlisted request admins manage Zoom requests and resource settings. Other invited workspace members cannot call admin RPCs.
+- A public request requires a client-generated random UUID and independent 256-bit random access code (64 lowercase hexadecimal chars). Only the hash is stored. Hold the code privately; never put it into search indexes, logging or shared storage. A request ID alone cannot access its record. The client should present a private status link or code immediately and keep the same UUID/code for retries; do not store personal request data in localStorage.
+- Every employee request must pass a Turnstile challenge with action `dcc_zoom_submit`, `dcc_zoom_status` or `dcc_zoom_resubmit`. Public revision must provide the latest version.
+- All approval and account-setting transactions share a database lock. An approval allocates the first active resource without an overlapping approved booking; adjacent time ranges can coexist. The requested meeting must be in the future, same day WIB, start before end. Pending requests do not reserve accounts. Cancellation frees the booking. Deactivation only prevents future allocations; it does not cancel already approved meetings.
+- A rejected stale version requires fetching the current state. Resubmission preserves earlier request details in admin audit history. Account configuration changes also have a dedicated audit table. No meeting link, actual external calendar availability, WhatsApp send, working-hour policy or duty-admin routing is implemented in this backend.
+
+## RPC contract
+
+Public gateway JSON: `{action, challenge, payload}`. Payload always includes `id` and `token`. Submission and resubmission also include `name, department, title, date (YYYY-MM-DD), start/end (HH:MM), participants, translator/recording (Yes/No), notes (may be empty), whatsapp`. Resubmission includes `version`. Successful response: `{ok:true,record}`.
+
+Admin RPCs: `dcc_zoom_admin_queue(p_offset,p_limit)`, `dcc_zoom_admin_detail(p_id)`, `dcc_zoom_admin_action(p_id,p_version,p_action,p_reason)` (approve/revise/cancel), `dcc_zoom_accounts_list()`, `dcc_zoom_account_save(p_id,p_label,p_active)` (null ID creates a resource).

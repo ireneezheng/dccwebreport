@@ -4,6 +4,8 @@ on:
     branches: [request, qa-testing]
     paths:
       - 'supabase/letter-requests*.sql'
+      - 'supabase/zoom-requests.sql'
+      - 'supabase/functions/dcc-zoom-request/**'
       - 'supabase/functions/dcc-letter-request/**'
       - 'request*.js'
       - 'request*.html'
@@ -18,6 +20,8 @@ on:
     branches: [request, qa-testing]
     paths:
       - 'supabase/letter-requests*.sql'
+      - 'supabase/zoom-requests.sql'
+      - 'supabase/functions/dcc-zoom-request/**'
       - 'supabase/functions/dcc-letter-request/**'
       - 'request*.js'
       - 'request*.html'
@@ -59,12 +63,14 @@ jobs:
             sudo apt-get install -y postgresql-client
           fi
       - name: Run frontend adapter and public endpoint tests
-        run: node --test tests/js/letter-request-integration.test.mjs tests/js/zoom-request.test.cjs
+        run: node --test tests/js/letter-request-integration.test.mjs tests/js/zoom-request.test.cjs tests/js/zoom-request-gateway.test.mjs
       - name: Run disposable database tests
         env:
           DCC_TEST_DATABASE_URL: postgresql://postgres:local_test_only@127.0.0.1:55432/dcc_test
           DCC_DISPOSABLE_TEST_DATABASE: "yes"
-        run: bash tests/sql/run-letter-requests-tests.sh
+        run: |
+          bash tests/sql/run-letter-requests-tests.sh
+          bash tests/sql/run-zoom-requests-tests.sh
   browser-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -78,4 +84,5 @@ jobs:
         run: |
           NODE_PATH="$RUNNER_TEMP/dcc-browser/node_modules" node tests/js/letter-request-browser.cjs
           NODE_PATH="$RUNNER_TEMP/dcc-browser/node_modules" node tests/js/zoom-request-browser.cjs
+
 
