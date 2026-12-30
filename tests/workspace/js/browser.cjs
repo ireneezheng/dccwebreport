@@ -20,7 +20,7 @@ const mock=String.raw`
  const signIn=()=>{user={id:"qa"};emit();state("ready")};
  const arr=k=>k==="doc"?d.documents:d.activities;
  window.DCCCloud={
-  getUser:()=>user,getName:()=>"qa_editor",isReady:()=>!!user,
+  getUser:()=>user,getName:()=>"qa_editor",isReady:()=>!!user,getRequestClient:()=>null,
   start:async h=>{handlers=h;state("signed_out")},
   signIn:async(u,p)=>{calls.push(["login",u]);if(u!=="qa_editor"||p!=="test-password")throw Error("Invalid username or password");signIn()},
   signInWithGoogle:async()=>{calls.push(["google"]);signIn()},
@@ -37,6 +37,15 @@ const mock=String.raw`
   remove:async(k,id)=>{const a=arr(k);a.splice(a.findIndex(x=>x.id===id),1);emit()},
   history:async(id)=>audit[id]||[{action:"INSERT",actor_name:"qa_editor",occurred_at:meta.updated_at}],
   importBackup:async(x)=>{let saved=0,skipped=0;for(const [key,k] of [["documents","doc"],["activities","act"]])for(const record of x[key]){if(arr(k).some(r=>r.id===record.id)){skipped++;continue}arr(k).push({...record,_meta:meta});saved++;}emit();return {saved,skipped,errors:[]}},
+  importMDL:async(records,commit)=>{
+   calls.push(["mdl",commit,records]);const seen=new Set();
+   const results=records.map((r,index)=>{
+    const norm=r.docNo.trim().toLowerCase();
+    if(seen.has(norm)||d.documents.some(x=>x.docNo.trim().toLowerCase()===norm))return {index,status:"duplicate",message:"Already registered"};
+    seen.add(norm);if(commit){const id="mdl-"+(++seq),next={...r,id,importSource:"Excel/CSV",_meta:meta};d.documents.push(next);audit[id]=[{action:"INSERT",actor_name:"qa_editor",after_value:next,occurred_at:meta.updated_at}];}
+    return {index,status:commit?"imported":"ready",message:commit?"Imported":"Ready"};
+   });if(commit)emit();return results;
+  },
   updateUsername:async()=>{},updatePassword:async()=>{},reconnect:async()=>state("ready")
  }
 })();
@@ -60,6 +69,16 @@ const mock=String.raw`
    }
    return r.fulfill({contentType:"application/javascript",body:""});
   });
+  // Keep simulated demo tests independent of the production release config.
+  await ctx.route("**/request-config.js",r=>r.fulfill({contentType:"application/javascript",body:"window.DCC_REQUESTS_CONFIG={mode:\"demo\",zoomMode:\"demo\"};"}));
+  const held=await browser.newContext();
+  await held.route("**/*",r=>{const u=new URL(r.request().url());if(u.origin!==new URL(base).origin)return r.abort();if(u.pathname==="/collab.js")return r.fulfill({contentType:"application/javascript",body:mock});if(u.pathname==="/supabase-loader.js")return r.fulfill({contentType:"application/javascript",body:""});if(u.pathname==="/request-config.js")return r.fulfill({contentType:"application/javascript",body:'window.DCC_REQUESTS_CONFIG={mode:"disabled",zoomMode:"disabled",releasePending:true};'});return r.continue()});
+  const hp=await held.newPage();await hp.goto(base+"index.html");await hp.getByRole("button",{name:"Continue with Google"}).click();await hp.getByRole("heading",{name:"Workspace overview"}).waitFor();
+  assert.equal(await hp.locator('[data-page="requests"]').isVisible(),false);
+  await hp.locator('[data-page="documents"]').click();assert.equal(await hp.getByRole("button",{name:"Import MDL",exact:true}).count(),0);
+  await hp.getByRole("button",{name:"Data & Backup",exact:true}).click();assert.equal(await hp.getByRole("button",{name:"Import Excel / CSV",exact:true}).count(),0);
+  for(const page of ["request.html","request-zoom.html","request-admin.html","request-zoom-admin.html"]){await hp.goto(base+page);await hp.getByRole("heading",{name:"Requests not available",exact:true}).waitFor();assert.equal(await hp.locator("form").count(),0)}
+  await held.close();console.log("PASS: production release hold keeps request forms, request queues and MDL import inactive; existing workspace remains usable");
   const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
   await p.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
   await p.goto(base+"index.html");
@@ -124,6 +143,15 @@ const mock=String.raw`
   p.once("dialog",d=>d.accept());await p.locator("#backup-input").setInputFiles({name:"qa-import.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({documents:[{id:"seed-document",docNo:"QA-001"},{id:"imported",docNo:"QA-003",title:"Imported",registered:"2026-12-29",status:"Draft"}],activities:[]}))});
   await p.locator("#toast").filter({hasText:"Imported 1 records, skipped 1"}).waitFor();
   await p.locator('[data-page="documents"]').click();await p.getByRole("row").filter({hasText:"QA-003"}).waitFor();
+  await p.getByRole("button",{name:"Import MDL",exact:true}).click();
+  await dlg.locator("#mdl-file").setInputFiles({name:"qa-mdl.csv",mimeType:"text/csv",buffer:Buffer.from("Document Number,Title,Registered,Revision\nQA-001,Existing,29-12-2026,00\nQA-104,New import,29-12-2026,01\nQA-105,Invalid date,31-02-2026,00")});
+  await dlg.getByRole("button",{name:"Preview & check duplicates"}).click();
+  await dlg.getByText("1 ready",{exact:true}).waitFor();assert.match(await dlg.locator("#mdl-result").innerText(),/1 duplicates · 1 invalid/);
+  assert.equal(await p.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.docNo==="QA-104")),false);
+  await dlg.getByRole("button",{name:"Import 1 ready rows"}).click();await dlg.getByText("1 imported",{exact:true}).waitFor();
+  await dlg.locator('[data-action="close"]').click();await p.getByRole("row").filter({hasText:"QA-104"}).getByRole("button",{name:"History",exact:true}).click();
+  await dlg.getByText("Imported from Excel/CSV",{exact:true}).waitFor();await dlg.locator('[data-action="close"]').click();
+  console.log("PASS: MDL CSV mapping, duplicate/invalid preview, explicit merge, audit history");
   await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await p.getByRole("button",{name:"Sign out"}).click();await p.getByRole("heading",{name:"Welcome back"}).waitFor();
   assert.equal(await p.locator('[data-page="reports"]').isDisabled(),true);assert.deepEqual(errors,[]);
@@ -131,3 +159,4 @@ const mock=String.raw`
   await ctx.close();
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
+

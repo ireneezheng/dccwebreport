@@ -1,0 +1,97 @@
+name: Letter request database tests
+on:
+  push:
+    branches: [request, qa-testing, main, "release/**"]
+    paths:
+      - 'supabase/letter-requests*.sql'
+      - 'supabase/mdl-import.sql'
+      - 'mdl-import.*'
+      - 'supabase/zoom-requests.sql'
+      - 'supabase/zoom-admin-revision.sql'
+      - 'supabase/zoom-manual-meeting.sql'
+      - 'supabase/functions/dcc-zoom-request/**'
+      - 'supabase/functions/dcc-letter-request/**'
+      - 'request*.js'
+      - 'request*.html'
+      - 'tests/js/**'
+      - 'tests/workspace/**'
+      - 'account-app.js'
+      - 'collab.js'
+      - 'exports.js'
+      - 'tests/sql/**'
+      - '.github/workflows/letter-requests-tests.yml'
+  pull_request:
+    branches: [request, qa-testing, main]
+    paths:
+      - 'supabase/letter-requests*.sql'
+      - 'supabase/mdl-import.sql'
+      - 'mdl-import.*'
+      - 'supabase/zoom-requests.sql'
+      - 'supabase/zoom-admin-revision.sql'
+      - 'supabase/zoom-manual-meeting.sql'
+      - 'supabase/functions/dcc-zoom-request/**'
+      - 'supabase/functions/dcc-letter-request/**'
+      - 'request*.js'
+      - 'request*.html'
+      - 'tests/js/**'
+      - 'tests/workspace/**'
+      - 'account-app.js'
+      - 'collab.js'
+      - 'exports.js'
+      - 'tests/sql/**'
+      - '.github/workflows/letter-requests-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: dcc_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d dcc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure PostgreSQL client is installed
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Run frontend adapter and public endpoint tests
+        run: node --test tests/js/letter-request-integration.test.mjs tests/js/zoom-request.test.cjs tests/js/zoom-request-gateway.test.mjs tests/js/zoom-request-api.test.cjs
+      - name: Run disposable database tests
+        env:
+          DCC_TEST_DATABASE_URL: postgresql://postgres:local_test_only@127.0.0.1:55432/dcc_test
+          DCC_DISPOSABLE_TEST_DATABASE: "yes"
+        run: |
+          bash tests/sql/run-letter-requests-tests.sh
+          bash tests/sql/run-zoom-requests-tests.sh
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated Playwright runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dcc-browser" --no-audit --no-fund --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/dcc-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run browser smoke tests
+        run: |
+          NODE_PATH="$RUNNER_TEMP/dcc-browser/node_modules" node tests/js/letter-request-browser.cjs
+          NODE_PATH="$RUNNER_TEMP/dcc-browser/node_modules" node tests/js/zoom-request-browser.cjs
+          NODE_PATH="$RUNNER_TEMP/dcc-browser/node_modules" node tests/js/zoom-request-live-browser.cjs
+
+

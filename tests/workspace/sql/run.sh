@@ -11,6 +11,10 @@ psql_safe(){ psql -X -v ON_ERROR_STOP=1 "$DCC_QA_DATABASE_URL" "$@"; }
 psql_safe -f tests/workspace/sql/fixture.sql
 psql_safe -f supabase/schema.sql
 psql_safe -f supabase/username-auth.sql
+# Fresh production-like schema: read-only preflight must return safe counts.
+preflight="$(psql_safe -qAt -F '|' -f supabase/production-preflight.sql)"
+[[ "$preflight" == "0|0|0|t|0|0|0|0|0||0|" ]] || { echo "FAIL: empty workspace preflight: $preflight"; exit 1; }
+echo "PASS: production preflight is read-only and reports expected empty-workspace counts"
 psql_safe -f tests/workspace/sql/workspace-test.sql
 
 # Actual concurrent transactions, not just a sequential mock.
@@ -53,3 +57,4 @@ do $$ begin
 end $$;
 SQL
 echo "PASS: two overlapping document edits, exactly one is committed and audited"
+

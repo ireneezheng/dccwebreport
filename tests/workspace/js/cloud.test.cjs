@@ -6,9 +6,9 @@ function harness(opts={}){
  let listener;
  const recordAudit=(action,id,before,after)=>state.audit.unshift({id:state.audit.length+1,record_id:id,kind:"doc",action,actor_id:state.user?.id,before_value:before,after_value:after,occurred_at:new Date().toISOString()});
  function qb(table){
-  let op="select",filters=[],single=false,values;
+  let op="select",filters=[],single=false,values,max=Infinity,after=null,orderKey=null;
   const q={
-   select(){return q},order(){return q},limit(){return q},eq(k,v){filters.push([k,v]);return q},maybeSingle(){single=true;return q},
+   select(){return q},order(k){orderKey=k;return q},limit(n){max=n;return q},gt(k,v){if(k==="id")after=v;return q},eq(k,v){filters.push([k,v]);return q},maybeSingle(){single=true;return q},
    update(v){op="update";values=v;return q},delete(){op="delete";return q},insert(v){op="insert";values=v;return q},
    then(resolve,reject){return Promise.resolve().then(async()=>{
     state.calls.push({table,op,filters:structuredClone(filters),values:values&&structuredClone(values)});
@@ -16,7 +16,7 @@ function harness(opts={}){
     if(table==="dcc_audit"){return {data:structuredClone(state.audit.filter(x=>filters.every(([k,v])=>x[k]===v))),error:null}}
     if(table!=="dcc_records")throw Error("Unknown table "+table);
     if(op==="select"){
-     const data=structuredClone([...state.records.values()]);
+     let items=[...state.records.values()];if(orderKey==="id")items.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);if(after!==null)items=items.filter(r=>r.id>after);const data=structuredClone(items.slice(0,max));
      if(state.delayLoad){const gate=state.delayLoad;state.delayLoad=null;await gate;}
      return {data,error:null}
     }
@@ -125,4 +125,11 @@ test("an in-flight record refresh must not reopen or repopulate the workspace af
  assert.equal(h.cloud.isReady(),false);
  assert.equal(h.cloud.getRows().size,0,"signed-out session must not retain stale private records");
  assert.equal(last(h.state.statuses).state,"signed_out","late async refresh must not reopen workspace");
+});
+
+
+test("all records are loaded across PostgREST 500-row pages",async()=>{
+ const records=Array.from({length:1201},(_,i)=>({id:"doc-"+String(i).padStart(4,"0"),kind:"doc",payload:{docNo:"DOC-"+i},version:1}));
+ const h=harness({user:{id:A,identities:[{provider:"email"}]},records});await h.start();
+ assert.equal(h.cloud.getRows().size,1201);assert.equal(last(h.state.data).documents.length,1201);
 });
