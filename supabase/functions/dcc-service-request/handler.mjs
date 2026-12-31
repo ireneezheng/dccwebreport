@@ -45,7 +45,7 @@ export function createHandler(env,fetcher=fetch){
    const v=validate(await readJson(req));
    let result;try{const r=await fetcher("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:v.challenge}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();result=await r.json()}catch{throw new HttpError(503,"Security verification unavailable.")}
    if(result?.success!==true||result.hostname!==new URL(origin).hostname||result.action!=="dcc_service_"+v.action)throw new HttpError(400,"Security verification failed or expired.");
-   for(const [bucket,limit] of [["global",120],[v.bucket,8]])if(await rpc("dcc_letter_public_rate_check",{p_bucket:await hash(bucket),p_limit:limit,p_window_seconds:600})!==true)throw new HttpError(429,"Too many requests. Try again later.");
+   for(const [bucket,limit] of [["global",120],[v.bucket,8]])if(await rpc("dcc_service_public_rate_check",{p_bucket:await hash(bucket),p_limit:limit,p_window_seconds:600})!==true)throw new HttpError(429,"Too many requests. Try again later.");
    const data=await rpc(v.action==="submit"?"dcc_service_submit":"dcc_service_employee",v.params);
    if(v.action==="submit"){if(typeof data!=="string"||!uuid.test(data))throw new HttpError(503,"Request could not be confirmed. Retry.");return reply(origin,200,{ok:true,id:data})}
    if(!data?.id)throw bad();return reply(origin,200,{ok:true,request:data});

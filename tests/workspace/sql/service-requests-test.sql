@@ -2,11 +2,30 @@
 begin;
 insert into auth.users(id) values ('73000000-0000-0000-0000-000000000001'),('73000000-0000-0000-0000-000000000002');
 insert into public.dcc_members(user_id,display_name) values ('73000000-0000-0000-0000-000000000001','Service QA Admin'),('73000000-0000-0000-0000-000000000002','Service QA Member');
-insert into public.dcc_letter_admins(user_id) values ('73000000-0000-0000-0000-000000000001');
+insert into public.dcc_service_admins(user_id) values ('73000000-0000-0000-0000-000000000001');
+-- On a workspace with Letter installed, a Letter-only admin still cannot
+-- review or close Services, nor does Services enrollment grant Letter access.
+do $$ begin
+ if to_regclass('public.dcc_letter_admins') is not null then
+  execute 'insert into public.dcc_letter_admins(user_id) values ($1)' using '73000000-0000-0000-0000-000000000002'::uuid;
+  if exists(select 1 from public.dcc_letter_admins where user_id='73000000-0000-0000-0000-000000000001') then raise exception 'Service admin leaked into Letter allowlist'; end if;
+ end if;
+end $$;
 do $$ begin
  if has_function_privilege('anon','public.dcc_service_submit(uuid,text,text,text,text,jsonb)','execute') or has_function_privilege('authenticated','public.dcc_service_employee(uuid,text,text,jsonb,integer)','execute') or has_table_privilege('anon','public.dcc_service_requests','select') then raise exception 'Public ACL bypass'; end if;
+ if has_function_privilege('anon','public.dcc_service_public_rate_check(text,integer,integer)','execute')
+  or has_function_privilege('authenticated','public.dcc_service_public_rate_check(text,integer,integer)','execute')
+  or has_table_privilege('authenticated','public.dcc_service_admins','insert')
+  or has_table_privilege('service_role','public.dcc_service_public_rate_limits','insert')
+  or has_function_privilege('authenticated','public.dcc_service_require_admin()','execute')
+  then raise exception 'Service admin/rate limit ACL bypass'; end if;
 end $$;
 set local role service_role;
+do $$ begin
+ if not public.dcc_service_public_rate_check(repeat('c',64),2,600) then raise exception 'First service rate check blocked'; end if;
+ if not public.dcc_service_public_rate_check(repeat('c',64),2,600) then raise exception 'Second service rate check blocked'; end if;
+ if public.dcc_service_public_rate_check(repeat('c',64),2,600) then raise exception 'Rate limit bypass'; end if;
+end $$;
 select public.dcc_service_submit('73000000-0000-0000-0000-000000000003',repeat('a',64),'mou','QA Employee','DCC','{"title":"QA MOU","registered":"2027-01-01"}') as req \gset
 select set_config('dcc.qa.req',:'req',true);
 do $$ declare r uuid:=current_setting('dcc.qa.req')::uuid; begin

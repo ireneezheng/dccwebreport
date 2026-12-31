@@ -7,11 +7,11 @@ test("SQL validation manifest matches exactly the eight Word service definitions
 });
 test("employee gateway enforces allowed origin, challenge, whitelist and invokes only private RPC",async()=>{
  const {createHandler}=await import("../../../supabase/functions/dcc-service-request/handler.mjs");const calls=[];
- const handler=createHandler({ENABLED:"true",SUPABASE_URL:"https://db.example",SERVICE_ROLE_KEY:"secret",TURNSTILE_SECRET:"secret",RATE_PEPPER:"pepper",ALLOWED_ORIGINS:origin},async(url,opts)=>{calls.push(url);if(url.includes("siteverify"))return Response.json({success:true,hostname:"example.test",action:"dcc_service_submit"});if(url.endsWith("rate_check"))return Response.json(true);assert.ok(url.endsWith("dcc_service_submit"));assert.equal(JSON.parse(opts.body).p_type,"mou");return Response.json(id)});
+ const handler=createHandler({ENABLED:"true",SUPABASE_URL:"https://db.example",SERVICE_ROLE_KEY:"secret",TURNSTILE_SECRET:"secret",RATE_PEPPER:"pepper",ALLOWED_ORIGINS:origin},async(url,opts)=>{calls.push(url);if(url.includes("siteverify"))return Response.json({success:true,hostname:"example.test",action:"dcc_service_submit"});if(url.endsWith("/dcc_service_public_rate_check"))return Response.json(true);assert.ok(url.endsWith("dcc_service_submit"));assert.equal(JSON.parse(opts.body).p_type,"mou");return Response.json(id)});
  const req=(b,o=origin)=>new Request("https://db.example",{method:"POST",headers:{origin:o,"content-type":"application/json"},body:JSON.stringify(b)});
  assert.equal((await handler(req(body,"https://evil.test"))).status,403);
  assert.equal((await handler(req({...body,payload:{...body.payload,serviceType:"letter-out"}}))).status,400);assert.equal(calls.length,0);
- const good=await handler(req(body));assert.equal(good.status,200);assert.equal((await good.json()).id,id);assert.equal(calls.length,4);
+ const good=await handler(req(body));assert.equal(good.status,200);assert.equal((await good.json()).id,id);assert.equal(calls.length,4);assert.equal(calls.filter(u=>u.endsWith("/dcc_service_public_rate_check")).length,2);assert.ok(calls.every(u=>!u.includes("dcc_letter_")));
  assert.equal((await handler(req({...body,token:"bad"}))).status,400);
 });
 test("completion adapter passes explicit version, action and fields to the authenticated RPC",async()=>{
@@ -20,4 +20,11 @@ test("completion adapter passes explicit version, action and fields to the authe
  await api.action(client,id,4,"complete","",{docNo:"QA"});assert.deepEqual(calls[0],["dcc_service_admin_action",{p_id:id,p_version:4,p_action:"complete",p_note:"",p_fields:{docNo:"QA"}}]);
  global.DCC_REQUESTS_CONFIG.releasePending=true;await assert.rejects(api.action(client,id,4,"complete"),/disabled/);
  delete global.DCC_REQUESTS_CONFIG;delete global.DCC_CONFIG;
+});
+
+test("service-only throttling fails closed before creating the employee request",async()=>{
+ const {createHandler}=await import("../../../supabase/functions/dcc-service-request/handler.mjs"),calls=[];
+ const handler=createHandler({ENABLED:"true",SUPABASE_URL:"https://db.example",SERVICE_ROLE_KEY:"secret",TURNSTILE_SECRET:"secret",RATE_PEPPER:"pepper",ALLOWED_ORIGINS:origin},async(url)=>{calls.push(url);if(url.includes("siteverify"))return Response.json({success:true,hostname:"example.test",action:"dcc_service_submit"});assert.ok(url.endsWith("/dcc_service_public_rate_check"));return Response.json(false)});
+ const req=new Request("https://db.example",{method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)});
+ assert.equal((await handler(req)).status,429);assert.equal(calls.length,2);
 });

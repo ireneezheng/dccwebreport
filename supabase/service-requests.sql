@@ -1,6 +1,66 @@
--- Run after schema.sql, letter-requests.sql and letter-requests-public.sql.
+-- Run after schema.sql; no dependency on Letter or Zoom request migrations.
 -- No public table access. Service role is restricted to the guarded gateway RPCs.
 begin;
+set local lock_timeout = '5s';
+
+-- Fail before making changes if the shared register is not ready.
+do $$ begin
+ if to_regclass('public.dcc_members') is null or to_regclass('public.dcc_records') is null
+    or to_regprocedure('public.dcc_is_member()') is null
+    or to_regclass('public.dcc_unique_document_number') is null
+    or not exists(select 1 from pg_trigger where tgrelid=to_regclass('public.dcc_records') and tgname='dcc_stamp_record_write' and tgenabled in ('O','A'))
+    or 2<>(select count(*) from pg_class where oid in (to_regclass('public.dcc_members'),to_regclass('public.dcc_records')) and relrowsecurity)
+ then raise exception 'DCC workspace prerequisites are incomplete; run the read-only preflight and review schema.sql first'; end if;
+end $$;
+
+-- Services has its own explicit administrator allowlist. Workspace membership
+-- alone never grants request management. No accounts are automatically added.
+create table if not exists public.dcc_service_admins (
+ user_id uuid primary key references public.dcc_members(user_id) on delete cascade,
+ added_at timestamptz not null default now()
+);
+alter table public.dcc_service_admins enable row level security;
+revoke all on public.dcc_service_admins from public,anon,authenticated,service_role;
+create or replace function public.dcc_service_require_admin()
+returns uuid language plpgsql stable security definer set search_path='' as $$
+declare actor uuid:=(select auth.uid());
+begin
+ if actor is null or not exists(select 1 from public.dcc_service_admins a join public.dcc_members m on m.user_id=a.user_id where a.user_id=actor) then
+  raise exception 'DCC service request administrator access required' using errcode='42501';
+ end if;
+ return actor;
+end $$;
+revoke all on function public.dcc_service_require_admin() from public,anon,authenticated,service_role;
+
+-- Separate, server-only rate buckets: no changes to Letter/Zoom throttling.
+create table if not exists public.dcc_service_public_rate_limits (
+ bucket_hash text primary key check(bucket_hash ~ '^[a-f0-9]{64}$'),
+ window_start timestamptz not null,
+ attempts integer not null check(attempts>0)
+);
+alter table public.dcc_service_public_rate_limits enable row level security;
+revoke all on public.dcc_service_public_rate_limits from public,anon,authenticated,service_role;
+create or replace function public.dcc_service_public_rate_check(p_bucket text,p_limit integer,p_window_seconds integer)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare current_attempts integer;
+begin
+ if p_bucket is null or p_bucket !~ '^[a-f0-9]{64}$' or p_limit is null or p_limit not between 1 and 1000
+    or p_window_seconds is null or p_window_seconds not between 60 and 3600 then
+  raise exception 'Invalid rate limit configuration' using errcode='22023';
+ end if;
+ insert into public.dcc_service_public_rate_limits as t(bucket_hash,window_start,attempts)
+ values(p_bucket,clock_timestamp(),1)
+ on conflict(bucket_hash) do update
+ set attempts=case when t.window_start <= clock_timestamp()-make_interval(secs=>p_window_seconds)
+    then 1 else least(t.attempts::bigint+1,2147483647)::integer end,
+     window_start=case when t.window_start <= clock_timestamp()-make_interval(secs=>p_window_seconds)
+    then clock_timestamp() else t.window_start end
+ returning attempts into current_attempts;
+ return current_attempts<=p_limit;
+end $$;
+revoke all on function public.dcc_service_public_rate_check(text,integer,integer) from public,anon,authenticated,service_role;
+grant execute on function public.dcc_service_public_rate_check(text,integer,integer) to service_role;
+
 create table if not exists public.dcc_service_requests(
  id uuid primary key default gen_random_uuid(),
  request_key uuid not null unique, token_hash text not null, initial_hash text not null,
@@ -84,13 +144,13 @@ end $$;
 create or replace function public.dcc_service_admin_queue(p_offset integer default 0,p_limit integer default 200)
 returns setof jsonb language plpgsql stable security definer set search_path='' as $$
 begin
- perform public.dcc_letter_require_admin();
+ perform public.dcc_service_require_admin();
  if p_offset is null or p_offset<0 or p_limit is null or p_limit not between 1 and 200 then raise exception 'Invalid page' using errcode='22023'; end if;
  return query select (to_jsonb(r)-'token_hash'-'initial_hash'-'request_key')||jsonb_build_object('history',coalesce((select jsonb_agg(jsonb_build_object('event',h.event,'note',h.note,'actor',m.display_name,'at',h.occurred_at) order by h.id) from public.dcc_service_request_history h left join public.dcc_members m on m.user_id=h.actor where h.request_id=r.id),'[]'::jsonb)) from public.dcc_service_requests r order by r.created_at desc,r.id desc offset p_offset limit p_limit;
 end $$;
 create or replace function public.dcc_service_admin_action(p_id uuid,p_version integer,p_action text,p_note text default '',p_fields jsonb default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare actor uuid:=public.dcc_letter_require_admin(); r public.dcc_service_requests%rowtype; next_status text; cleaned jsonb; record_id text; payload jsonb;
+declare actor uuid:=public.dcc_service_require_admin(); r public.dcc_service_requests%rowtype; next_status text; cleaned jsonb; record_id text; payload jsonb;
 begin
  select * into r from public.dcc_service_requests where id=p_id for update;
  if not found then raise exception 'Request not found' using errcode='22023'; end if;
