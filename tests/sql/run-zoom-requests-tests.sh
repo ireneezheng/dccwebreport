@@ -17,10 +17,13 @@ psql_safe -f tests/sql/zoom-admin-revision-test.sql
 psql_safe -f supabase/zoom-manual-meeting.sql
 psql_safe -f supabase/zoom-manual-meeting.sql
 psql_safe -f tests/sql/zoom-manual-meeting-test.sql
+psql_safe -f supabase/zoom-no-whatsapp.sql
+psql_safe -f supabase/zoom-no-whatsapp.sql
+psql_safe -f tests/sql/zoom-no-whatsapp-test.sql
 # Real concurrency: two admins request the same last available account.
 submit(){
  psql_safe -qAt <<'SQL'
-select public.dcc_zoom_submit(gen_random_uuid(),repeat('c',64),jsonb_build_object('name','QA','department','QA','title','Overlap test','date',((statement_timestamp() at time zone 'Asia/Jakarta')::date+2)::text,'start','09:00','end','10:00','participants','QA','translator','No','recording','No','notes','','whatsapp','6281200000000'))->>'id';
+select public.dcc_zoom_submit(gen_random_uuid(),repeat('c',64),jsonb_build_object('name','QA','department','QA','title','Overlap test','date',((statement_timestamp() at time zone 'Asia/Jakarta')::date+2)::text,'start','09:00','end','10:00','participants','QA','translator','No','recording','No','notes',''))->>'id';
 SQL
 }
 first="$(submit)"; second="$(submit)"

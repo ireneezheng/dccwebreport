@@ -6,7 +6,7 @@ This is the staged backend and frontend integration for the DCC request module. 
 
 After the initial schema and public migrations, apply **`supabase/letter-requests-format.sql`** once to the staging database. It refuses a nonempty number ledger; reconcile any prior allocations before migration. The staging bootstrap remains the initial four-migration installer, so fresh projects also need this additional migration.
 
-The administrator enters a required uppercase letter code (1–12 letters/digits, e.g. GOV or GEN) at Approve & reserve. The server determines the approval year and Roman month (I–XII) in Asia/Jakarta (WIB), not the requested letter date. The annual counter is shared across all categories and months. It is not reset by month or code. For a same-year unused returned sequence, the new number is rendered using the new approval month and chosen code; the old request's allocation snapshot and historical events retain the old full number. Never reuse a previous-year sequence in the current year. The sequence identity and active-holder uniqueness remain protected by the annual series lock and unique indexes. Public submitters do not decide the code.
+The administrator enters a required uppercase letter code (1–12 letters/digits, e.g. GOV or GEN) at Approve & reserve. The server determines the approval year and Roman month (I–XII) in Asia/Jakarta (WIB), not the requested letter date. The annual counter is shared across all categories and months. It is not reset by month or code. Returned numbers are permanently marked Obsolete and never allocated again. Historical reuse links remain intact. The sequence identity and active-holder uniqueness remain protected by the annual series lock and unique indexes. Public submitters do not decide the code.
 
 The format is `SLK-KTG1-GEN-ST-LTR-<CODE>-<YEAR>-<ROMAN_MONTH>-<SEQUENCE>`. Testing uses `TEST-SLK-KTG1-GEN-ST-LTR-` as the prefix. In the existing staging project the migration converts only the known Step 5 synthetic series, preserving next_sequence and enabled. No real number or production sequence is seeded. Production series configuration must explicitly use the official prefix, empty suffix, pad_width=1 and a reconciled starting sequence.
 
@@ -17,7 +17,7 @@ The old first-stage schema and its regression suite remain for migration verific
 - `dcc_letter_requests`: employee request records and workflow state.
 - `dcc_letter_number_series`: explicit official numbering configuration, by letter year.
 - `dcc_letter_numbers`: ledger of annual sequence identities and latest rendered numbers, globally unique within the request engine (case-insensitive).
-- `dcc_letter_request_history`: timestamped submissions and state transitions, including admin attribution and number reuse.
+- `dcc_letter_request_history`: timestamped submissions and state transitions, including admin attribution and historical number reuse.
 - `dcc_letter_admins`: opt-in authorization for DCC members who may approve, reject, issue, or release numbers. Existing invited members are not automatically granted this role.
 
 The migration grants admin read access through RLS and mutations through narrow RPCs. No anonymous table access or direct writes by ordinary workspace members are granted. The employee submission and return RPCs are available only to the server-side `service_role`, not to the browser.
@@ -31,10 +31,10 @@ The migration grants admin read access through RLS and mutations through narrow 
 | Pending Approval | Admin rejects | Rejected |
 | Reserved | Admin confirms official use | Issued (cannot be returned or reused) |
 | Reserved | Employee submits valid return token and confirms non-use | Return Requested |
-| Return Requested | Admin confirms non-use | Available (historical allocation released) |
+| Return Requested | Admin confirms non-use | Obsolete (permanently retired) |
 | Return Requested | Admin declines return | Reserved |
 
-A newly approved request uses the lowest eligible released sequence for the approval year before generating a new one. Its code and Roman month are recalculated. The original released request retains its own immutable number snapshot and a Reused event links both renderings to the new request. Its historical status stays Available; compute the **current available pool** from ledger numbers that lack a Reserved, Issued, or Return Requested holder, not solely from historical request status.
+A newly approved request allocates the next unallocated annual sequence. Obsolete requests retain their number snapshots and past audit links. Install `supabase/letter-requests-obsolete.sql` after the letter/MDL migrations (including MDL import); existing Available rows are migrated to Obsolete. Do not rerun older migrations afterward.
 
 A row lock on the year/series serializes reservation and release. A partial unique index independently ensures a ledger number has only one active holder. The globally unique normalized number index prevents duplicate ledger numbers across years. The engine also skips annual sequences already present in Document Register, including a different letter code or month, and refuses to release such sequences. The existing Document Register writes do not yet share the reservation transaction; enforcing a cross-module linkage/locking protocol is a future integration task. Do not issue numbers independently from the register and request module until this is resolved.
 

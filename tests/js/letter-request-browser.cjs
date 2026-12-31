@@ -38,24 +38,26 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await da.getByRole("button",{name:"Approve & reserve"}).click();
   await da.getByLabel("Letter code").fill("gov");
   await da.getByRole("button",{name:"Reserve number",exact:true}).click();
-  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GOV-2026-XI-4");
+  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GOV-2026-XI-5");
   const demoReturn=await da.getByRole("link",{name:/Return form/}).getAttribute("href");
   await dp.goto(demoReturn);await dp.getByLabel("Reason for returning the number").fill("Cancelled");
   await dp.getByRole("checkbox").check();await dp.getByRole("button",{name:"Submit return request"}).click();
   await dp.getByRole("heading",{name:"Return requested",exact:true}).waitFor();
-  await da.getByRole("button",{name:"Approve release"}).click();
-  await da.getByRole("checkbox").check();await da.getByRole("button",{name:"Release number",exact:true}).click();
-  assert.match(await da.locator(".req-number-box").innerText(),/available for reuse/);
-  // Reuse across months and categories: same annual sequence, new rendering.
+  await da.getByRole("button",{name:"Mark obsolete"}).click();
+  await da.getByRole("checkbox").check();await da.getByRole("dialog").getByRole("button",{name:"Mark obsolete",exact:true}).click();
+  assert.match(await da.locator(".req-number-box").innerText(),/obsolete and cannot be reused/);
+  assert.equal(await da.getByLabel("Filter by status").locator("option").filter({hasText:"Available"}).count(),0);
+  assert.equal(await da.locator(".req-detail .req-pill").innerText(),"Obsolete");
+  // Obsolete sequence is not reused across months and categories.
   await dp.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));await da.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
-  await dp.goto(base+"request.html");await fill(dp,"Reused December request","Another employee");
-  await da.getByRole("button",{name:/Reused December request/}).click();
+  await dp.goto(base+"request.html");await fill(dp,"New December request","Another employee");
+  await da.getByRole("button",{name:/New December request/}).click();
   await da.getByRole("button",{name:"Approve & reserve"}).click();
   await da.getByLabel("Letter code").fill("GEN");
   await da.getByRole("button",{name:"Reserve number",exact:true}).click();
-  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GEN-2026-XII-4");
+  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GEN-2026-XII-6");
   await da.getByRole("button",{name:/Demo browser check/}).click();
-  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GOV-2026-XI-4");
+  assert.equal(await da.locator(".req-number-box strong").innerText(),"DEMO-SLK-KTG1-GEN-ST-LTR-GOV-2026-XI-5");
   await dp.setViewportSize({width:390,height:844});await dp.goto(base+"request.html");
   assert.ok(await dp.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await demo.close();console.log("PASS: demo employee/admin browser workflow and mobile width");

@@ -17,12 +17,10 @@ function validate(body){
   const params={p_id:p.id.toLowerCase(),p_token:p.token.toLowerCase()};
   let bucket="request:"+params.p_id;
   if(body.action!=="status"){
-    const phone=text(p.whatsapp,30).replace(/[^0-9]/g,"").replace(/^0/,"62");
-    if(!/^[1-9][0-9]{7,14}$/.test(phone))throw invalid();
     if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(p.start)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(p.end)||p.start>=p.end||!["Yes","No"].includes(p.translator)||!["Yes","No"].includes(p.recording))throw invalid();
     if(typeof p.notes!=="string"||p.notes.trim().length>400)throw invalid();
-    params.p_payload={name:text(p.name,100),department:text(p.department,80),title:text(p.title,200),date:validDate(p.date),start:p.start,end:p.end,participants:text(p.participants,400),translator:p.translator,recording:p.recording,whatsapp:phone,notes:p.notes.trim()};
-    if(body.action==="submit")bucket="submit:"+phone;
+    params.p_payload={name:text(p.name,100),department:text(p.department,80),title:text(p.title,200),date:validDate(p.date),start:p.start,end:p.end,participants:text(p.participants,400),translator:p.translator,recording:p.recording,notes:p.notes.trim()};
+    if(body.action==="submit")bucket="submit:"+params.p_payload.department.toLowerCase().replace(/\s+/g," ")+":"+params.p_payload.name.toLowerCase().replace(/\s+/g," ");
     else {
       if(!Number.isSafeInteger(p.version)||p.version<1||p.version>2147483647)throw invalid();
       params.p_version=p.version;
@@ -93,7 +91,7 @@ export function createHandler(env,fetcher=fetch){
       if(req.method!=="POST")return json(origin,405,{ok:false,error:"POST required."});
       const operation=validate(await readJson(req));
       await checkChallenge(origin,operation);
-      // Both global and per-contact/request throttles are durable in PostgreSQL.
+      // Both global and per-requester/request throttles are durable in PostgreSQL.
       if(await rpc("dcc_letter_public_rate_check",{p_bucket:await bucketHash("zoom:global"),p_limit:120,p_window_seconds:600})!==true
         || await rpc("dcc_letter_public_rate_check",{p_bucket:await bucketHash("zoom:"+operation.bucket),p_limit:6,p_window_seconds:600})!==true)
         throw new HttpError(429,"Too many requests. Please wait and try again.");

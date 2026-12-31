@@ -6,7 +6,7 @@ Web workspace untuk **Document Control & Reporting** di PLTU KALTENG-1.
 
 - **Workspace:** Overview, Document Register (MDL), Activity Log, Reports, shared database, user attribution, edit history, username/password dan Google Sign-In.
 - **MDL import:** Excel/CSV mapping, dry-run duplicate/invalid preview, append-only merge, audit attribution and annual number high-water protection (requires MDL import migration).
-- **Letter Number Request:** form karyawan, approval, nomor surat tahunan, bulan Romawi sesuai tanggal approval WIB, reserve/issue, pengembalian nomor belum terpakai, reuse, audit history, dan pencatatan MDL atomik saat issued.
+- **Letter Number Request:** form karyawan, approval, nomor surat tahunan, bulan Romawi sesuai tanggal approval WIB, reserve/issue, pengembalian nomor belum terpakai menjadi Obsolete (tidak dipakai ulang), audit history, dan pencatatan MDL atomik saat issued.
 - **Zoom Meeting Request:** form karyawan sederhana tanpa private status link, queue admin, alokasi akun Zoom dan conflict check, revisi jadwal oleh DCC, pembatalan, riwayat, dan input undangan Zoom manual.
 - **WhatsApp:** draft balasan yang direview dan dikirim manual oleh admin. Tidak ada pengiriman otomatis.
 - **QA:** unit, browser Chromium, PostgreSQL dengan transaksi bersamaan, access control, dan pengujian ekspor XLSX/PPTX. Pengujian menggunakan data sintetis/disposable DB atau mocked API, bukan production.
@@ -32,3 +32,6 @@ Jangan gunakan staging untuk dokumen atau data pribadi aktual. Jangan langsung m
 ## Backlog (tidak diperlukan untuk mode manual)
 
 Zoom API, Outlook Calendar, WhatsApp API resmi, jadwal kerja dan duty-admin routing. Pengaturan eksternal tersebut tidak diklaim aktif.
+
+### Request policy update
+Before enabling requests, apply `supabase/letter-requests-obsolete.sql` after the MDL migrations and `supabase/zoom-no-whatsapp.sql` after the Zoom migrations; redeploy the updated Zoom Edge Function. Production release hold remains unchanged.

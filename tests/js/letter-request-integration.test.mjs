@@ -79,3 +79,9 @@ test('client adapter requires explicit live configuration and maps queue/detail 
  await api.adminAction(client,'syncMdl',ID);assert.deepEqual(calls.at(-1),['dcc_letter_sync_issued',{p_request_id:ID}]);
  await assert.rejects(api.queue({rpc:async()=>({error:{message:'Access required'}})}),/Access required/);
 });
+test('legacy Available and new Obsolete records have the same terminal UI status',()=>{
+ for(const status of ['Available','Obsolete']){
+  const r=api.mapRecord({id:ID,status,is_available:true,letter_number:'TEST-01'});
+  assert.equal(r.status,'Obsolete');assert.equal(Object.hasOwn(r,'isAvailable'),false);
+ }
+});

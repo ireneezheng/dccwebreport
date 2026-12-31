@@ -13,7 +13,7 @@ const root=process.cwd(),mime={".html":"text/html",".js":"application/javascript
    if(url.includes("challenges.cloudflare.com/turnstile/")){const n=new URL(url).searchParams.get("onload");return route.fulfill({contentType:"application/javascript",body:'window.turnstile={render:(el,opts)=>{el.textContent="Security verified (test)";queueMicrotask(()=>opts.callback("challenge:"+opts.action));return 1},remove:()=>{},reset:()=>{}};window['+JSON.stringify(n)+']();'})}
    if(url.includes("test.supabase.co/functions/v1/dcc-zoom-request")){
     if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"content-type, apikey","Access-Control-Allow-Methods":"POST, OPTIONS"}});
-    const b=route.request().postDataJSON(),{id,token,...p}=b.payload;actions.push(b.action);assert.equal(b.challenge,"challenge:dcc_zoom_"+b.action);
+    const b=route.request().postDataJSON(),{id,token,...p}=b.payload;actions.push(b.action);assert.equal(Object.hasOwn(p,"whatsapp"),false);assert.equal(b.challenge,"challenge:dcc_zoom_"+b.action);
     let r=rows.get(id);
     if(b.action==="submit"){assert.match(token,/^[a-f0-9]{64}$/);r={id,payload:p,status:"Pending Review",version:1,created_at:now(),updated_at:now(),history:[event("Submitted",p.name)]};rows.set(id,r);tokens.set(id,token)}
     else{assert.equal(tokens.get(id),token);assert.ok(r);if(b.action==="resubmit"){assert.equal(r.status,"Revision Requested");assert.equal(p.version,r.version);delete p.version;r.payload=p;r.status="Pending Review";r.reason="";r.version++;r.history.push(event("Resubmitted",p.name))}}
@@ -31,7 +31,7 @@ const root=process.cwd(),mime={".html":"text/html",".js":"application/javascript
   const employeeCtx=await browser.newContext(),adminCtx=await browser.newContext();await setup(employeeCtx);await setup(adminCtx);
   const employee=await employeeCtx.newPage(),admin=await adminCtx.newPage();
   await employee.goto(base+"request-zoom.html");await employee.getByLabel("Requester").fill("QA Irene");await employee.getByLabel("Department").fill("Technical");await employee.getByLabel("Meeting title").fill("Staging Zoom request");
-  await employee.getByLabel("Start time").fill("09:00");await employee.getByLabel("End time").fill("10:00");await employee.getByLabel("Participants").fill("QA team");await employee.getByLabel("Translator required").selectOption("Yes");await employee.getByLabel("Recording required").selectOption("No");await employee.getByLabel("WhatsApp number").fill("081200000000");
+  await employee.getByLabel("Start time").fill("09:00");await employee.getByLabel("End time").fill("10:00");await employee.getByLabel("Participants").fill("QA team");await employee.getByLabel("Translator required").selectOption("Yes");await employee.getByLabel("Recording required").selectOption("No");assert.equal(await employee.getByLabel("WhatsApp number").count(),0);
   await employee.getByRole("button",{name:"Submit request",exact:true}).click();await employee.getByRole("heading",{name:"Staging Zoom request"}).waitFor();
   await employee.getByText("Request received",{exact:true}).waitFor();
   assert.equal(await employee.locator("#zoom-private-link").count(),0);
