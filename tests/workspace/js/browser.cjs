@@ -77,7 +77,7 @@ const mock=String.raw`
   assert.equal(await hp.locator('[data-page="requests"]').isVisible(),false);
   await hp.locator('[data-page="documents"]').click();assert.equal(await hp.getByRole("button",{name:"Import MDL",exact:true}).count(),0);
   await hp.getByRole("button",{name:"Data & Backup",exact:true}).click();assert.equal(await hp.getByRole("button",{name:"Import Excel / CSV",exact:true}).count(),0);
-  for(const page of ["request.html","request-zoom.html","request-admin.html","request-zoom-admin.html"]){await hp.goto(base+page);await hp.getByRole("heading",{name:"Requests not available",exact:true}).waitFor();assert.equal(await hp.locator("form").count(),0)}
+  for(const page of ["request.html","request-zoom.html","request-services.html","request-admin.html","request-zoom-admin.html"]){await hp.goto(base+page);await hp.getByRole("heading",{name:"Requests not available",exact:true}).waitFor();assert.equal(await hp.locator("form").count(),0)}
   await held.close();console.log("PASS: production release hold keeps request forms, request queues and MDL import inactive; existing workspace remains usable");
   const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
   await p.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
@@ -188,6 +188,65 @@ const mock=String.raw`
   await p.getByRole("button",{name:"Sign out"}).click();await p.getByRole("heading",{name:"Welcome back"}).waitFor();
   assert.equal(await p.locator('[data-page="reports"]').isDisabled(),true);assert.deepEqual(errors,[]);
   console.log("PASS: browser activity validation, weekly/monthly/yearly reports, backup/import, mobile layout and sign-out");
+
+  const svc=await browser.newContext({viewport:{width:390,height:844}});
+  const serviceApiMock=String.raw`
+  (()=>{
+    const row={id:"73000000-0000-0000-0000-000000000001",service_type:"mou",requester_name:"QA Employee",department:"DCC",status:"Pending Approval",version:1,fields:{title:"Service MOU QA",registered:"2026-12-29",to:"QA Partner"},history:[]};
+    window.DCCServiceRequestAPI={
+      mode:()=>"live",config:()=>({siteKey:"test"}),
+      employee:async(action,p,token)=>{if(action==="submit")return {id:row.id};if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}},
+      queue:async()=>[structuredClone(row)],
+      action:async(client,id,v,action,note,fields)=>{
+        if(v!==row.version)throw Error("Stale QA request");
+        if(action==="accept")row.status="In Progress";
+        if(action==="complete"){row.status="Completed";row.mdl_record_id="service-request-"+row.id;row.fields=fields;await window.DCCCloud.save("doc",{id:row.mdl_record_id,...fields,serviceType:"mou",serviceRequestId:row.id,status:"Approved"},null)}
+        row.version++;return {id:row.id,status:row.status,mdl_record_id:row.mdl_record_id};
+      }
+    };
+    window.turnstile={render:(host,opts)=>{opts.callback("mock-challenge");return 1},remove:()=>{}};
+  })();`;
+  await svc.route("**/*",r=>{
+   const u=new URL(r.request().url());
+   if(u.origin!==new URL(base).origin)return r.fulfill({contentType:"application/javascript",body:""});
+   if(u.pathname==="/collab.js")return r.fulfill({contentType:"application/javascript",body:mock});
+   if(u.pathname==="/supabase-loader.js")return r.fulfill({contentType:"application/javascript",body:""});
+   if(u.pathname==="/request-config.js")return r.fulfill({contentType:"application/javascript",body:'window.DCC_REQUESTS_CONFIG={mode:"demo",zoomMode:"demo",serviceMode:"live"};'});
+   if(u.pathname==="/service-request-api.js")return r.fulfill({contentType:"application/javascript",body:serviceApiMock});
+   return r.continue();
+  });
+  const employee=await svc.newPage();await employee.goto(base+"request-services.html");
+  assert.equal(await employee.locator('select[name="serviceType"] option').count(),8);
+  await employee.locator('select[name="serviceType"]').selectOption("mou");
+  await employee.locator('[name="name"]').fill("QA");await employee.locator('[name="department"]').fill("DCC");
+  await employee.locator('[name="field-title"]').fill("Service MOU QA");
+  await employee.getByRole("button",{name:"Submit request",exact:true}).click();
+  await employee.getByRole("heading",{name:"Request submitted"}).waitFor();
+  await employee.getByRole("button",{name:"Track request",exact:true}).click();
+  await employee.getByRole("button",{name:"Check status",exact:true}).click();
+  await employee.getByText("Add destination",{exact:true}).waitFor();
+  await employee.locator('[name="field-to"]').fill("Revised QA partner");
+  await employee.getByRole("button",{name:"Resubmit revised request"}).click();
+  await employee.getByText("Pending Approval",{exact:false}).waitFor();
+  await employee.close();
+  const admin=await svc.newPage();await admin.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));await admin.goto(base+"index.html");
+  await admin.getByRole("button",{name:"Continue with Google"}).click();
+  await admin.locator('[data-page="requests"]').click();
+  await admin.locator('[data-request-panel="services"]').click();
+  await admin.getByRole("button",{name:"Review",exact:true}).click();
+  await admin.getByRole("button",{name:"Accept",exact:true}).click();
+  await admin.getByRole("button",{name:"Complete & register MDL"}).waitFor();
+  assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceRequestId)),false);
+  await admin.locator('[name="field-docNo"]').fill("QA-SERVICE-MOU");
+  await admin.locator('[name="field-owner"]').fill("QA DCC");
+  await admin.getByRole("button",{name:"Complete & register MDL"}).click();
+  await admin.getByText("MDL registered:",{exact:false}).waitFor();
+  await admin.locator('[data-page="services"]').click();
+  await admin.locator("#service-filter").selectOption("mou");
+  await admin.getByText("QA-SERVICE-MOU",{exact:true}).waitFor();
+  await admin.locator('[data-page="monitoring"]').click();
+  assert.equal(await admin.locator(".mdl-countrow").filter({hasText:"MOU"}).locator("b").innerText(),"1");
+  await svc.close();console.log("PASS: employee request, tracking, revision, admin acceptance and completion-to-MDL (mocked)");
   await ctx.close();
  }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

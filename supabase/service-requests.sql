@@ -1,0 +1,142 @@
+-- Run after schema.sql, letter-requests.sql and letter-requests-public.sql.
+-- No public table access. Service role is restricted to the guarded gateway RPCs.
+begin;
+create table if not exists public.dcc_service_requests(
+ id uuid primary key default gen_random_uuid(),
+ request_key uuid not null unique, token_hash text not null, initial_hash text not null,
+ service_type text not null check(service_type in ('trans-out','trans-in','contract','ncr','memo','mom','moc','mou')),
+ requester_name text not null, department text not null, fields jsonb not null,
+ status text not null default 'Pending Approval' check(status in ('Pending Approval','In Progress','Revision Requested','Cancelled','Completed')),
+ version integer not null default 1, note text not null default '',
+ mdl_record_id text unique, created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+ completed_at timestamptz, completed_by uuid references auth.users(id),
+ check((status='Completed')=(mdl_record_id is not null))
+);
+create table if not exists public.dcc_service_request_history(
+ id bigint generated always as identity primary key, request_id uuid not null references public.dcc_service_requests(id),
+ event text not null, actor uuid references auth.users(id), note text not null default '', occurred_at timestamptz not null default now()
+);
+create index if not exists dcc_service_requests_queue_idx on public.dcc_service_requests(created_at desc,id desc);
+create index if not exists dcc_service_history_idx on public.dcc_service_request_history(request_id,id);
+alter table public.dcc_service_requests enable row level security;
+alter table public.dcc_service_request_history enable row level security;
+revoke all on public.dcc_service_requests,public.dcc_service_request_history from public,anon,authenticated,service_role;
+
+-- Generated from the eight Word-derived definitions in services.js.
+create or replace function public.dcc_service_manifest()
+returns jsonb language sql immutable set search_path='' as $$
+ select $manifest${"trans-out":{"required":["docNo","to","registered","attachmentQuantity","relatedDocumentNo","title"],"keys":["docNo","to","registered","attachmentQuantity","relatedDocumentNo","title","attachment","purpose","attentionTo","bookNo","volumeNo","remarks"],"dates":["registered"],"pattern":"^SLK-KTG1-DT-ST-[A-Z0-9]+-\\d{4}-\\d{4}$"},"trans-in":{"required":["docNo","from","registered","attachmentQuantity","relatedDocumentNo","title"],"keys":["docNo","from","registered","attachmentQuantity","relatedDocumentNo","title","attachment","purpose","attentionTo","returnDate","receivedBy","mdlStatus","bookNo","volumeNo","remarks"],"dates":["registered","returnDate"],"pattern":null},"contract":{"required":["company","registered","title","docNo","endDate"],"keys":["company","registered","title","docNo","endDate","addendum1","addendum2","addendum3","addendum4","remarks"],"dates":["registered","endDate"],"pattern":null},"ncr":{"required":["docNo","registered","title","owner"],"keys":["docNo","registered","title","owner","hardCopy","rackNo","remarks"],"dates":["registered"],"pattern":"^SLK-KTG1-ST-NCR-[A-Z0-9]+-[A-Z0-9]+-(0[1-9]|1[0-2])\\d{4}-\\d{4}$"},"memo":{"required":["docNo","registered","title","participant","owner"],"keys":["docNo","registered","title","participant","owner","hardCopy","rackNo","remarks"],"dates":["registered"],"pattern":"^SLK-KTG1-ST-MEMO-[A-Z0-9]+-INT-\\d{4}-\\d{4}$"},"mom":{"required":["docNo","registered","title","participant","owner"],"keys":["docNo","registered","title","participant","owner","hardCopy","rackNo","remarks"],"dates":["registered"],"pattern":"^SLK-KTG1-MOM-(INT|EXT)-[A-Z0-9]+-\\d{4}-\\d{3}$"},"moc":{"required":["docNo","registered","title","owner"],"keys":["docNo","registered","title","owner","hardCopy","rackNo","remarks"],"dates":["registered"],"pattern":"^SLK-KTG1-GEN-ST-MOC-[A-Z0-9]+-\\d{4}-(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)-\\d{3}$"},"mou":{"required":["docNo","to","registered","title","owner"],"keys":["docNo","to","registered","title","owner"],"dates":["registered"],"pattern":null}}$manifest$::jsonb
+$$;
+create or replace function public.dcc_service_validate(p_type text,p_fields jsonb,p_complete boolean)
+returns jsonb language plpgsql immutable set search_path='' as $$
+declare spec jsonb:=public.dcc_service_manifest()->p_type; k text; v text; result jsonb:='{}'; issue date; n text; pattern text;
+begin
+ if spec is null or jsonb_typeof(p_fields) is distinct from 'object' or octet_length(p_fields::text)>12000 then raise exception 'Invalid service or fields' using errcode='22023'; end if;
+ for k,v in select key,value from jsonb_each_text(p_fields) loop
+  if not (spec->'keys' ? k) or jsonb_typeof(p_fields->k) is distinct from 'string' or char_length(v)>1000 then raise exception 'Invalid field: %',k using errcode='22023'; end if;
+  v:=btrim(v);
+  if v<>'' and spec->'dates' ? k then
+   if v !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or v::date::text<>v or substring(v,1,4)::int not between 2000 and 2199 then raise exception 'Invalid date: %',k using errcode='22023'; end if;
+  end if;
+  result:=result||jsonb_build_object(k,v);
+ end loop;
+ for k in select jsonb_array_elements_text(case when p_complete then spec->'required' else '["title","registered"]'::jsonb end) loop
+  if coalesce(result->>k,'')='' then raise exception 'Required field missing: %',k using errcode='22023'; end if;
+ end loop;
+ if coalesce(result->>'endDate','')<>'' and (result->>'endDate')::date < (result->>'registered')::date then raise exception 'Contract end date precedes start date' using errcode='22023'; end if;
+ if p_complete then
+  issue:=(result->>'registered')::date; n:=result->>'docNo'; pattern:=spec->>'pattern';
+  if pattern is not null and n !~ pattern then raise exception 'Invalid document number format' using errcode='22023'; end if;
+  if p_type in ('trans-out','memo','mom') and split_part(n,'-',-2)<>to_char(issue,'YYYY') then raise exception 'Number year does not match date' using errcode='22023'; end if;
+  if p_type='ncr' and split_part(n,'-',-2)<>to_char(issue,'MMYYYY') then raise exception 'Number month/year does not match date' using errcode='22023'; end if;
+  if p_type='moc' and (split_part(n,'-',-3)<>to_char(issue,'YYYY') or split_part(n,'-',-2)<>trim(to_char(issue,'RM'))) then raise exception 'Number year/Roman month does not match date' using errcode='22023'; end if;
+ end if;
+ return result;
+end $$;
+create or replace function public.dcc_service_submit(p_key uuid,p_token text,p_type text,p_name text,p_department text,p_fields jsonb)
+returns uuid language plpgsql security definer set search_path='' as $$
+declare cleaned jsonb; h text; t text; r public.dcc_service_requests%rowtype;
+begin
+ if p_key is null or p_token is null or p_token !~ '^[a-f0-9]{64}$' or coalesce(char_length(btrim(p_name)),0) not between 1 and 100 or coalesce(char_length(btrim(p_department)),0) not between 1 and 80 then raise exception 'Invalid request information' using errcode='22023'; end if;
+ cleaned:=public.dcc_service_validate(p_type,p_fields,false);
+ h:=encode(sha256(convert_to(jsonb_build_array(p_type,btrim(p_name),btrim(p_department),cleaned)::text,'UTF8')),'hex'); t:=encode(sha256(convert_to(p_token,'UTF8')),'hex');
+ insert into public.dcc_service_requests(request_key,token_hash,initial_hash,service_type,requester_name,department,fields)
+ values(p_key,t,h,p_type,btrim(p_name),btrim(p_department),cleaned) on conflict(request_key) do nothing returning * into r;
+ if found then insert into public.dcc_service_request_history(request_id,event) values(r.id,'Submitted'); return r.id; end if;
+ select * into strict r from public.dcc_service_requests where request_key=p_key;
+ if r.initial_hash<>h or r.token_hash<>t then raise exception 'Request key already used' using errcode='22023'; end if;
+ return r.id;
+end $$;
+create or replace function public.dcc_service_employee(p_id uuid,p_token text,p_action text,p_fields jsonb default null,p_version integer default null)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare r public.dcc_service_requests%rowtype;
+begin
+ if p_token is null or p_token !~ '^[a-f0-9]{64}$' then raise exception 'Invalid request reference or code' using errcode='22023'; end if;
+ select * into r from public.dcc_service_requests where id=p_id and token_hash=encode(sha256(convert_to(p_token,'UTF8')),'hex') for update;
+ if not found then raise exception 'Invalid request reference or code' using errcode='22023'; end if;
+ if p_action='revise' then
+  if r.status<>'Revision Requested' or r.version is distinct from p_version then raise exception 'Request changed; check status again' using errcode='22023'; end if;
+  update public.dcc_service_requests set fields=public.dcc_service_validate(r.service_type,p_fields,false),status='Pending Approval',version=version+1,updated_at=now(),note='' where id=r.id returning * into r;
+  insert into public.dcc_service_request_history(request_id,event) values(r.id,'Resubmitted');
+ elsif p_action<>'status' then raise exception 'Unknown action' using errcode='22023'; end if;
+ return jsonb_build_object('id',r.id,'service_type',r.service_type,'status',r.status,'fields',r.fields,'version',r.version,'note',r.note,'created_at',r.created_at,'updated_at',r.updated_at);
+end $$;
+create or replace function public.dcc_service_admin_queue(p_offset integer default 0,p_limit integer default 200)
+returns setof jsonb language plpgsql stable security definer set search_path='' as $$
+begin
+ perform public.dcc_letter_require_admin();
+ if p_offset is null or p_offset<0 or p_limit is null or p_limit not between 1 and 200 then raise exception 'Invalid page' using errcode='22023'; end if;
+ return query select (to_jsonb(r)-'token_hash'-'initial_hash'-'request_key')||jsonb_build_object('history',coalesce((select jsonb_agg(jsonb_build_object('event',h.event,'note',h.note,'actor',m.display_name,'at',h.occurred_at) order by h.id) from public.dcc_service_request_history h left join public.dcc_members m on m.user_id=h.actor where h.request_id=r.id),'[]'::jsonb)) from public.dcc_service_requests r order by r.created_at desc,r.id desc offset p_offset limit p_limit;
+end $$;
+create or replace function public.dcc_service_admin_action(p_id uuid,p_version integer,p_action text,p_note text default '',p_fields jsonb default null)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare actor uuid:=public.dcc_letter_require_admin(); r public.dcc_service_requests%rowtype; next_status text; cleaned jsonb; record_id text; payload jsonb;
+begin
+ select * into r from public.dcc_service_requests where id=p_id for update;
+ if not found then raise exception 'Request not found' using errcode='22023'; end if;
+ -- Retry after a committed completion is safe. Never insert a second MDL row.
+ if r.status='Completed' and p_action='complete' then return jsonb_build_object('id',r.id,'status',r.status,'mdl_record_id',r.mdl_record_id); end if;
+ if r.version is distinct from p_version then raise exception 'Request changed; refresh and try again' using errcode='40001'; end if;
+ if char_length(coalesce(p_note,''))>1000 then raise exception 'Note is too long' using errcode='22023'; end if;
+ case p_action
+ when 'accept' then if r.status<>'Pending Approval' then raise exception 'Cannot accept this status'; end if; next_status:='In Progress';
+ when 'revise' then if r.status not in ('Pending Approval','In Progress') or coalesce(btrim(p_note),'')='' then raise exception 'Revision requires a note and open request'; end if; next_status:='Revision Requested';
+ when 'cancel' then if r.status not in ('Pending Approval','In Progress','Revision Requested') or coalesce(btrim(p_note),'')='' then raise exception 'Cancellation requires a note and open request'; end if; next_status:='Cancelled';
+ when 'complete' then
+  if r.status<>'In Progress' then raise exception 'Accept this request before completion'; end if;
+  cleaned:=public.dcc_service_validate(r.service_type,p_fields,true); next_status:='Completed'; record_id:='service-request-'||r.id::text;
+ else raise exception 'Unknown action' using errcode='22023'; end case;
+ if p_action='complete' then
+  update public.dcc_service_requests set fields=cleaned,status=next_status,version=version+1,note=coalesce(btrim(p_note),''),updated_at=now(),completed_at=now(),completed_by=actor,mdl_record_id=record_id where id=r.id;
+  payload:=cleaned||jsonb_build_object('id',record_id,'serviceType',r.service_type,'serviceRequestId',r.id,'category',case when r.service_type='contract' then 'Contract / Agreement' else 'Other' end,'direction',case when r.service_type='trans-in' then 'Incoming' when r.service_type='trans-out' then 'Outgoing' else 'Internal' end,'department',r.department,'status','Approved','completed',(now() at time zone 'Asia/Jakarta')::date,'history','[]'::jsonb);
+  insert into public.dcc_records(id,kind,payload,created_by,updated_by) values(record_id,'doc',payload,actor,actor);
+ else
+  update public.dcc_service_requests set status=next_status,version=version+1,note=coalesce(btrim(p_note),''),updated_at=now() where id=r.id;
+ end if;
+ insert into public.dcc_service_request_history(request_id,event,actor,note) values(r.id,next_status,actor,coalesce(btrim(p_note),''));
+ return jsonb_build_object('id',r.id,'status',next_status,'mdl_record_id',record_id);
+end $$;
+-- Keep the completed MDL link immutable and prevent manual deletion/forgery.
+create or replace function public.dcc_service_guard_mdl()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare r public.dcc_service_requests%rowtype;
+begin
+ if tg_op='DELETE' then
+  if old.payload ? 'serviceRequestId' then raise exception 'Completed service records cannot be deleted; archive instead'; end if; return old;
+ end if;
+ if tg_op='UPDATE' and (old.payload ? 'serviceRequestId' or new.payload ? 'serviceRequestId') then
+  if new.payload->>'serviceRequestId' is distinct from old.payload->>'serviceRequestId' or new.payload->>'serviceType' is distinct from old.payload->>'serviceType' or new.payload->>'docNo' is distinct from old.payload->>'docNo' then raise exception 'Completed service request link, category and number are immutable'; end if;
+ end if;
+ if new.payload ? 'serviceRequestId' then
+  select * into r from public.dcc_service_requests where id::text=new.payload->>'serviceRequestId' and mdl_record_id=new.id and status='Completed';
+  if not found or new.kind<>'doc' or new.payload->>'serviceType'<>r.service_type then raise exception 'Invalid service request MDL link'; end if;
+  if tg_op='INSERT' and (new.payload->>'docNo' is distinct from r.fields->>'docNo' or new.payload->>'registered' is distinct from r.fields->>'registered') then raise exception 'Invalid completed MDL data'; end if;
+ end if;
+ return new;
+end $$;
+drop trigger if exists dcc_service_guard_mdl_write on public.dcc_records;
+create trigger dcc_service_guard_mdl_write before insert or update or delete on public.dcc_records for each row execute function public.dcc_service_guard_mdl();
+revoke all on function public.dcc_service_manifest(),public.dcc_service_validate(text,jsonb,boolean),public.dcc_service_submit(uuid,text,text,text,text,jsonb),public.dcc_service_employee(uuid,text,text,jsonb,integer),public.dcc_service_admin_queue(integer,integer),public.dcc_service_admin_action(uuid,integer,text,text,jsonb),public.dcc_service_guard_mdl() from public,anon,authenticated,service_role;
+grant execute on function public.dcc_service_submit(uuid,text,text,text,text,jsonb),public.dcc_service_employee(uuid,text,text,jsonb,integer) to service_role;
+grant execute on function public.dcc_service_admin_queue(integer,integer),public.dcc_service_admin_action(uuid,integer,text,text,jsonb) to authenticated;
+commit;

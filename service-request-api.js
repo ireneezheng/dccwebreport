@@ -1,0 +1,10 @@
+(function(root,factory){const api=factory();if(typeof module==="object"&&module.exports)module.exports=api;else root.DCCServiceRequestAPI=api})(typeof window!=="undefined"?window:globalThis,()=>{
+"use strict";
+function mode(){const r=globalThis.DCC_REQUESTS_CONFIG;return r?.releasePending!==true&&r?.serviceMode==="live"?"live":"disabled"}
+function config(){if(mode()!=="live")throw Error("DCC service requests are disabled.");const c=globalThis.DCC_CONFIG,r=globalThis.DCC_REQUESTS_CONFIG,url=String(c?.url||"").replace(/\/$/,"");if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||url!==String(r.approvedProjectUrl||"").replace(/\/$/,"")||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(c?.publishableKey||"")||!r.turnstileSiteKey)throw Error("Service request configuration is incomplete.");return {url,key:c.publishableKey,siteKey:r.turnstileSiteKey}}
+async function employee(action,payload,token,challenge,key){const c=config();if(!challenge)throw Error("Complete security verification.");const r=await fetch(c.url+"/functions/v1/dcc-service-request",{method:"POST",headers:{"Content-Type":"application/json",apikey:c.key},body:JSON.stringify({action,payload,token,challenge,key}),cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(20000)});const data=await r.json();if(!r.ok||!data.ok)throw Error(data.error||"Request failed.");return data}
+async function rpc(client,name,params){config();if(!client)throw Error("Sign in as a DCC administrator.");const {data,error}=await client.rpc(name,params);if(error)throw Error(error.message||"Request failed.");return data}
+async function queue(client){const all=[];for(let offset=0;offset<10000;offset+=200){const data=await rpc(client,"dcc_service_admin_queue",{p_offset:offset,p_limit:200});if(!Array.isArray(data))throw Error("Invalid queue response.");all.push(...data);if(data.length<200)return all}throw Error("Queue is too large; archive or filter it server-side.")}
+async function action(client,id,version,action,note="",fields=null){return rpc(client,"dcc_service_admin_action",{p_id:id,p_version:version,p_action:action,p_note:note,p_fields:fields})}
+return {mode,config,employee,queue,action};
+});

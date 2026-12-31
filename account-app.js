@@ -25,6 +25,7 @@ let data={documents:[],activities:[]},state="loading",message="",presence=[],act
 const dlg=$("#dialog");
 let requestPanel="letters",mdlSession=null,serviceFilter="trans-out";
 const mdl=window.DCCServices;
+const servicesLive=()=>window.DCCServiceRequests?.mode()==="live";
 const releaseHeld=()=>{const r=window.DCC_REQUESTS_CONFIG;return !r||r.releasePending===true||r.mode==="disabled"||r.zoomMode==="disabled"};
 // Supabase redirects failed Google OAuth attempts back with errors in the
 // URL query or hash. Surface them instead of silently showing the login form.
@@ -97,12 +98,12 @@ function serviceEditor(type,id){
  const d=data.documents.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
  const body=def.fields.map(f=>{
   let v=mdl.value(d,f.key);if(f.key==="registered"&&!v)v=today();
-  if(d.sourceRequestId&&["docNo","registered"].includes(f.key))return '<label>'+esc(f.label)+'<input name="'+f.key+'" value="'+esc(f.type==="date"?fmt(v):v)+'" readonly required></label>';
+  if((d.sourceRequestId&&["docNo","registered"].includes(f.key))||(d.serviceRequestId&&f.key==="docNo"))return '<label>'+esc(f.label)+'<input name="'+f.key+'" value="'+esc(f.type==="date"?fmt(v):v)+'" readonly required></label>';
   return f.type==="date"?dateField(esc(f.label)+(f.required?" *":""),f.key,v,f.required):field(esc(f.label)+(f.required?" *":""),f.key,v,"text",f.required);
  });
  body.push(selectField("Workflow status","workflowStatus",docStatuses,d.status||"Draft"));
  editing={kind:"doc",service:type,id:id||null,version:d._meta?.version??null};cloud.setEditing(id||null);
- openModal((id?"Edit ":"Add ")+esc(def.label),(id?metadata(d):"")+(other.length?'<div class="notice warn">Also being edited by '+esc(other.map(x=>x.name).join(", "))+'</div>':"")+(def.format?'<div class="notice"><b>Numbering:</b> '+esc(def.format)+(def.example?'<br>Example: '+esc(def.example):'')+'</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">* Required. Row number is assigned automatically. Dates: DD-MM-YYYY.</p><div class="actions">'+(id&&!d.sourceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" id="save-record" type="submit">Save document</button></div><p id="edit-error" class="error-text" role="alert"></p></form>');
+ openModal((id?"Edit ":"Add ")+esc(def.label),(id?metadata(d):"")+(other.length?'<div class="notice warn">Also being edited by '+esc(other.map(x=>x.name).join(", "))+'</div>':"")+(def.format?'<div class="notice"><b>Numbering:</b> '+esc(def.format)+(def.example?'<br>Example: '+esc(def.example):'')+'</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">* Required. Row number is assigned automatically. Dates: DD-MM-YYYY.</p><div class="actions">'+(id&&!d.sourceRequestId&&!d.serviceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" id="save-record" type="submit">Save document</button></div><p id="edit-error" class="error-text" role="alert"></p></form>');
 }
 function monitoring(){
  const m=mdl.monitor(data.documents,range(),periods()),overallMax=Math.max(1,...Object.values(m.counts));
@@ -122,19 +123,19 @@ function reports(){
 }
 function header(){
  const isReady=state==="ready",person=cloud.getUser(),onlineNames=presence.map(p=>p.name).filter(Boolean);
- $all("#nav button").forEach(n=>{const held=n.dataset.page==="requests"&&releaseHeld();n.hidden=held;n.style.display=held?"none":"";n.disabled=!isReady||held;n.classList.toggle("active",n.dataset.page===page)});
+ $all("#nav button").forEach(n=>{const held=n.dataset.page==="requests"&&releaseHeld()&&!servicesLive();n.hidden=held;n.style.display=held?"none":"";n.disabled=!isReady||held;n.classList.toggle("active",n.dataset.page===page)});
  $all("[data-mode]").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.mode===mode)});
  $("#period-prev").disabled=$("#period-next").disabled=!isReady;
  const labels={overview:"Workspace overview",documents:"Document Register",services:"DCC Services",monitoring:"Monitoring Status",activities:"Activity Log",reports:"DCC Reports",requests:"Incoming Requests"};
  $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="onboarding"?"Create your DCC account":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
- $("#page-subtitle").textContent=isReady?(page==="requests"?(requestPanel==="zoom"?(window.DCCZoom?.mode()==="live"?"Review Zoom meeting requests and manage scheduling accounts.":"Review demo Zoom meeting requests and scheduling conflicts."):"Review letter number requests and manage reservations."):"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
+ $("#page-subtitle").textContent=isReady?(page==="requests"?(requestPanel==="services"?"Review and complete DCC service requests.":requestPanel==="zoom"?(window.DCCZoom?.mode()==="live"?"Review Zoom meeting requests and manage scheduling accounts.":"Review demo Zoom meeting requests and scheduling conflicts."):"Review letter number requests and manage reservations."):"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
  const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
  $("#periodbar").style.display=isReady&&page!=="requests"?"":"none";
  $("#data-menu").disabled=!isReady;$("#data-menu").textContent="Data & Backup";
  $(".avatar").textContent=isReady?(activeName||"DCC").split(/\s+/).map(a=>a[0]).slice(0,2).join("").toUpperCase():"DCC";
  const root=$(".head-actions");let bar=$("#dcc-account-menu");if(!bar){bar=document.createElement("div");bar.id="dcc-account-menu";bar.className="member-header";root.insertBefore(bar,$(".avatar"))}
  bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("account-settings","My account")+act("sign-out","Sign out"):state==="onboarding"?act("sign-out","Sign out"):"";
- $("#heading-actions").innerHTML=!isReady?"":page==="documents"?(releaseHeld()?"":act("mdl-import","Import MDL"))+act("mdl-export","Export MDL")+act("new-doc","+ Add document","primary"):page==="services"?act("mdl-export","Export MDL")+act("new-service","+ Add service record","primary"):page==="monitoring"?act("mdl-export","Export MDL"):page==="activities"?act("new-act","+ Add activity","primary") :page==="reports"?act("mdl-export","Export MDL")+act("excel","Excel")+act("ppt","PowerPoint","primary"):page==="requests"?'<a class="req-button req-primary" href="'+(requestPanel==="zoom"?"request-zoom.html":"request.html")+'" target="_blank" rel="noopener">Open employee form ↗</a>':act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
+ $("#heading-actions").innerHTML=!isReady?"":page==="documents"?(releaseHeld()?"":act("mdl-import","Import MDL"))+act("mdl-export","Export MDL")+act("new-doc","+ Add document","primary"):page==="services"?act("mdl-export","Export MDL")+act("new-service","+ Add service record","primary"):page==="monitoring"?act("mdl-export","Export MDL"):page==="activities"?act("new-act","+ Add activity","primary") :page==="reports"?act("mdl-export","Export MDL")+act("excel","Excel")+act("ppt","PowerPoint","primary"):page==="requests"?'<a class="req-button req-primary" href="'+(requestPanel==="services"?"request-services.html":requestPanel==="zoom"?"request-zoom.html":"request.html")+'" target="_blank" rel="noopener">Open employee form ↗</a>':act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
 }
 function setupScreen(){
  return'<section class="panel setup-panel"><h2>Secure account setup required</h2><p>The private shared workspace has not been connected to a database yet. Login is disabled until the invited accounts and server-side access rules are configured.</p><div class="notice"><b>Administrator setup:</b> Create a Supabase project; run <code>supabase/schema.sql</code> and <code>supabase/username-auth.sql</code>; deploy <code>dcc-username-login</code>; invite the first two users and allowlist their UUIDs (more can be added later); then set <code>config.js</code> to the project URL and publishable key.</div><p>No passwords or private keys should be committed to GitHub. <b>Main</b> remains unchanged.</p><p><a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch setup guide</a></p></section>';
@@ -151,16 +152,17 @@ function deniedScreen(){
 function accountSettings(){
  openModal("My account · "+esc(activeName),'<p>Your credentials are protected by Supabase Authentication. Changes to the username will update its display in the DCC workspace.</p><form id="username-form"><label>New username<input name="username" autocapitalize="none" spellcheck="false" autocomplete="username" pattern="[a-zA-Z][a-zA-Z0-9_.-]{2,23}" minlength="3" maxlength="24" required value="'+esc(activeName)+'"></label><button type="submit" class="primary">Update username</button></form><hr><form id="password-form"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="128" required></label><button type="submit">Change password</button></form><p class="small">For additional security, sign out when finished on a shared computer.</p><p id="account-form-error" class="error-text" role="alert"></p>');
 }
-function clearRequestModule(host){if(!host)return;host._reqMount?.cleanup?.();host._reqMount=null;window.DCCZoom?.unmountAdmin(host)}
+function clearRequestModule(host){if(!host)return;host._serviceMount?.cleanup?.();host._reqMount?.cleanup?.();host._reqMount=null;window.DCCZoom?.unmountAdmin(host)}
 function renderRequests(){
  const app=$("#app");let host=$("#request-module");
- if(!host){app.innerHTML='<div class="req-service-switch" role="tablist" aria-label="Request service"><button type="button" role="tab" data-request-panel="letters">Letter numbers</button><button type="button" role="tab" data-request-panel="zoom">Zoom meetings'+(window.DCCZoom?.mode()==="live"?"":' <span class="req-preview-label">Preview</span>')+'</button></div><div id="request-module"></div>';host=$("#request-module");app.querySelectorAll("[data-request-panel]").forEach(b=>b.onclick=()=>{requestPanel=b.dataset.requestPanel;render()})}
+ if(!host){if(releaseHeld()&&servicesLive())requestPanel="services";app.innerHTML='<div class="req-service-switch" role="tablist" aria-label="Request service">'+(releaseHeld()?"":'<button type="button" role="tab" data-request-panel="letters">Letter numbers</button><button type="button" role="tab" data-request-panel="zoom">Zoom meetings'+(window.DCCZoom?.mode()==="live"?"":' <span class="req-preview-label">Preview</span>')+'</button>')+(servicesLive()?'<button type="button" role="tab" data-request-panel="services">DCC services</button>':"")+'</div><div id="request-module"></div>';host=$("#request-module");app.querySelectorAll("[data-request-panel]").forEach(b=>b.onclick=()=>{requestPanel=b.dataset.requestPanel;render()})}
  app.querySelectorAll("[data-request-panel]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.requestPanel===requestPanel)));
  if(host.dataset.variant!==requestPanel){clearRequestModule(host);host.replaceChildren();host.dataset.variant=requestPanel}
- if(requestPanel==="zoom")window.DCCZoom.mountAdmin(host);else window.DCCRequests.mountAdmin(host);
+ if(requestPanel==="services")window.DCCServiceRequests.mountAdmin(host);else if(requestPanel==="zoom")window.DCCZoom.mountAdmin(host);else window.DCCRequests.mountAdmin(host);
 }
 function render(){
- if(page==="requests"&&releaseHeld())page="overview";
+ if(page==="requests"&&releaseHeld()&&servicesLive())requestPanel="services";
+ if(page==="requests"&&releaseHeld()&&!servicesLive())page="overview";
  header();
  if(state==="ready"&&page==="requests"){renderRequests();return;}
  clearRequestModule($("#request-module"));
@@ -185,7 +187,7 @@ function docEditor(id){
  ];
  editing={kind:"doc",id:id||null,version:d._meta?.version??null};
  cloud.setEditing(id||null);
- openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+(d.sourceRequestId?'<div class="notice"><b>From Letter Number Request</b> · Letter date: '+esc(fmt(d.letterDate))+' · The issued number is locked. Archive instead of deleting.</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id&&!d.sourceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
+ openModal(id?"Edit document":"Add document",(other.length?'<div class="notice warn">Also editing now: '+esc(other.map(x=>x.name).join(", "))+". Saving detects conflicts.</div>":"")+(id?metadata(d):"")+(d.sourceRequestId?'<div class="notice"><b>From Letter Number Request</b> · Letter date: '+esc(fmt(d.letterDate))+' · The issued number is locked. Archive instead of deleting.</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">Dates use DD-MM-YYYY. Changes are attributed to your signed-in account.</p><div class="actions">'+(id&&!d.sourceRequestId&&!d.serviceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" type="submit" id="save-record">Save document</button></div><p id="edit-error" role="alert" class="error-text"></p></form>');
 }
 function actEditor(id){
  const a=data.activities.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
@@ -391,7 +393,7 @@ document.addEventListener("input",ev=>{
  search=ev.target.value;const n=ev.target.selectionStart;render();const el=$("#dcc-search");if(el){el.focus();el.setSelectionRange(n,n)}
 });
 document.addEventListener("change",ev=>{if(ev.target.id==="dcc-filter"){filter=ev.target.value;render()}if(ev.target.id==="service-filter"){serviceFilter=ev.target.value;render()}});
-$all("#nav button").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready"||(b.dataset.page==="requests"&&releaseHeld()))return;page=b.dataset.page;filter=search="";render()}));
+$all("#nav button").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready"||(b.dataset.page==="requests"&&releaseHeld()&&!servicesLive()))return;page=b.dataset.page;filter=search="";render()}));
 $all("[data-mode]").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready")return;mode=b.dataset.mode;render()}));
 $("#period-prev").onclick=()=>{if(state==="ready")move(-1)};$("#period-next").onclick=()=>{if(state==="ready")move(1)};
 $("#backup-input").addEventListener("change",ev=>importJson(ev.target.files?.[0]));

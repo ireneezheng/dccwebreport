@@ -15,11 +15,13 @@ function validateRelease(baseSource,requestSource){
   if(r.releasePending===true){
    assert.equal(r.mode,"disabled","Held production letter requests must be disabled");
    assert.equal(r.zoomMode,"disabled","Held production Zoom requests must be disabled");
+   assert.ok(!r.serviceMode||r.serviceMode==="disabled","Held production service requests must be disabled");
    assert.equal(r.turnstileSiteKey,"","Release hold must not contain a Turnstile key");
    return;
   }
   assert.equal(r.mode,"live","Production letter requests must not use demo data");
   assert.equal(r.zoomMode,"live","Production Zoom requests must not use demo data");
+  assert.ok(!r.serviceMode||["disabled","live"].includes(r.serviceMode),"Production service requests must be live or disabled");
   assert.ok(typeof r.turnstileSiteKey==="string"&&r.turnstileSiteKey.trim(),"Production Turnstile site key is required");
  }
 }

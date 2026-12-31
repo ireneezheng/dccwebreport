@@ -4,6 +4,7 @@
 window.DCC_REQUESTS_CONFIG = {
   mode: "disabled",
   zoomMode: "disabled",
+  serviceMode: "disabled",
   releasePending: true,
   approvedProjectUrl: "https://bajtxoaapbaqydpjrbcb.supabase.co",
   turnstileSiteKey: ""

@@ -8,3 +8,21 @@ The eight core register definitions follow DCC_MDL_Review.docx, including explic
 - **Export MDL** on Document Register, Services, Monitoring or Reports regenerates a clean XLSX for the selected period, with category tabs, project/location block, row 8 headers, typed Excel dates, numbered data rows, and a monitoring sheet with the same totals as the web. It does not redistribute old example records, hidden historical data, formulas, drawings or charts from the reference workbook. Workbook formatting is reconstructed rather than an exact visual clone. Annual report Excel, CSV and PowerPoint remain distinct existing exports. No historical spreadsheet contents are imported or deployed by this change. The reference's administrative/auxiliary sheets (e.g. stamp, confidential access, binder, vendor index and paper usage) are not new MDL service types; they were not in the Word review or main monitoring category list.
 - Use the yearly selector before exporting a full annual MDL archive.
 - QA: `node --test tests/workspace/js/*.test.cjs`; CI additionally runs mocked browser and real exported file tests.
+
+## Employee service requests (branch services)
+
+Employees may request exactly the eight Word-defined categories from `request-services.html`. Remaining register types remain DCC-internal. The form collects requester name, department, document title/date and any known category-specific fields. Employee saves the request reference and private tracking code to check status or respond to a revision; no document contents or codes are stored in browser localStorage. Existing letter and Zoom request routes remain independent.
+
+Admin review uses the existing DCC request-administrator allowlist. Pending Approval → Accept → In Progress → Complete & register MDL. Admin may request revisions or cancel with a reason. The employee may resubmit only when Revision Requested. Complete requires every mandatory field and an assigned document number conforming to the Word format where specified. No service-number allocation algorithm has been assumed. For incoming transmittal, contract and MOU, enter the assigned number. Number collisions fail safely; the admin must resolve the collision before completion.
+
+The completion RPC atomically validates fields, inserts the shared MDL record, records the status/history, and prevents duplication or removal of the linked record. MDL export and Monitoring Status use the existing register; accepted, pending, revised or cancelled requests do not appear there. The document date, not completion time, is the MDL reporting period.
+
+### Deployment (staging first, not performed by branch changes)
+
+1. Confirm existing schema, letter-request admin allowlist and public throttling RPC are installed. Apply `supabase/service-requests.sql` using the SQL Editor (additive, repeatable). Use the fully migrated existing letter workflow in production.
+2. Deploy `dcc-service-request` with JWT verification disabled (signed-out employee gateway). Configure server-only secrets: `DCC_SERVICE_REQUEST_ENABLED=true`, `DCC_TURNSTILE_SECRET`, `DCC_RATE_PEPPER` (high entropy), `DCC_ALLOWED_ORIGINS` (comma-separated exact HTTPS origins), and Supabase's supplied URL/service role key. Never commit secrets.
+3. Verify the Turnstile widget allows the intended host; the gateway checks hostname and the `dcc_service_submit`, `dcc_service_status`, `dcc_service_revise` action values.
+4. In request-config.js, enable `serviceMode: "live"` only after the migration, gateway and staging verification, with the approved matching URL and site key. The existing global release hold must be resolved by the administrator before activation. While held, the new employee route fails closed and admin navigation stays hidden. Do not enable existing letter/Zoom services or change their mode without separate release approval.
+5. Test with synthetic employee/admin accounts and confirm request completion appears in MDL, dashboard and XLSX. Employee tracking is via reference/code; external notifications (WhatsApp/email) are not part of this change.
+
+QA includes public gateway challenge and origin checks, SQL authorization and atomic completion, tracking and revision, and mocked browser end-to-end flows.

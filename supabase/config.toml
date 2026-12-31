@@ -11,3 +11,7 @@ verify_jwt = false
 # Production Zoom employee gateway validates challenge, rate and request inputs.
 [functions.dcc-zoom-request]
 verify_jwt = false
+
+# Service request employee gateway: CAPTCHA + token + throttling inside function.
+[functions.dcc-service-request]
+verify_jwt = false
