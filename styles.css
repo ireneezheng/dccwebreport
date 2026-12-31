@@ -41,3 +41,18 @@
 
 /* MDL monitoring */
 .mdl-chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px;margin:16px 0}.mdl-chart-grid .bars{height:145px}.mdl-chart-grid .barcol{min-width:0;font-size:10px}.mdl-horizontal{display:grid;gap:12px}.mdl-countrow{display:grid;grid-template-columns:minmax(110px,180px) 1fr 40px;gap:12px;align-items:center;font-size:13px}.mdl-countrow b{text-align:right}.mdl-track{height:12px;border-radius:6px;background:#edf2fa;overflow:hidden}.mdl-track>div{height:100%;background:#315ddf;border-radius:6px}
+
+/* Keep added register actions and wide MDL tables inside the mobile viewport. */
+.heading-actions{flex-wrap:wrap;min-width:0;max-width:100%}
+.page-heading>div,.panel,#app{min-width:0}
+.mdl-chart-grid{grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr))}
+@media(max-width:750px){
+ .head-actions{min-width:0;max-width:100%;width:100%;justify-content:flex-start;margin-left:0}
+ .member-header{min-width:0;max-width:100%;margin-left:0;overflow-wrap:anywhere}
+ .heading-actions{width:100%;gap:8px}
+ #heading-actions button{max-width:100%;white-space:normal}
+ .toolbar>label{min-width:0;max-width:100%}
+ .two{grid-template-columns:minmax(0,1fr)}
+ .mdl-countrow{grid-template-columns:minmax(0,110px) minmax(0,1fr) 34px;gap:8px}
+ .toast{max-width:calc(100vw - 40px);overflow-wrap:anywhere}
+}

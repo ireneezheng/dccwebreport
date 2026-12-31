@@ -176,7 +176,15 @@ const mock=String.raw`
   await dlg.locator('[data-action="close"]').click();await p.getByRole("row").filter({hasText:"QA-104"}).getByRole("button",{name:"History",exact:true}).click();
   await dlg.getByText("Imported from Excel/CSV",{exact:true}).waitFor();await dlg.locator('[data-action="close"]').click();
   console.log("PASS: MDL CSV mapping, duplicate/invalid preview, explicit merge, audit history");
-  await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await p.setViewportSize({width:390,height:844});
+  // Register and monitoring actions must wrap; wide tables may scroll within
+  // their own containers, but the document must not overflow horizontally.
+  for(const mobilePage of ["documents","services","monitoring"]){
+    await p.locator('[data-page="'+mobilePage+'"]').click();
+    const viewport=await p.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
+    assert.ok(viewport.scrollWidth<=viewport.width,mobilePage+" exceeds mobile viewport: "+JSON.stringify(viewport));
+  }
+  console.log("PASS: document register, DCC Services and Monitoring Status fit mobile viewport");
   await p.getByRole("button",{name:"Sign out"}).click();await p.getByRole("heading",{name:"Welcome back"}).waitFor();
   assert.equal(await p.locator('[data-page="reports"]').isDisabled(),true);assert.deepEqual(errors,[]);
   console.log("PASS: browser activity validation, weekly/monthly/yearly reports, backup/import, mobile layout and sign-out");
