@@ -1,7 +1,7 @@
 name: Letter request database tests
 on:
   push:
-    branches: [request, qa-testing, main, "release/**"]
+    branches: [request, qa-testing, main, services, "release/**"]
     paths:
       - 'supabase/letter-requests*.sql'
       - 'supabase/mdl-import.sql'
