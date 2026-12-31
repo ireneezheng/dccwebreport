@@ -1,7 +1,7 @@
 name: DCC Workspace regression tests
 on:
   push:
-    branches: [main, qa-main-testing, qa-testing, request, "release/**"]
+    branches: [main, qa-main-testing, qa-testing, request, services, "release/**"]
   pull_request:
     branches: [main, qa-testing, request]
   workflow_dispatch:

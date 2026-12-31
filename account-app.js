@@ -23,7 +23,8 @@ const field=(title,key,value="",type="text",required=false)=>'<label>'+title+'<i
 const selectField=(title,key,items,value)=>'<label>'+title+'<select name="'+key+'">'+option(items,value)+"</select></label>";
 let data={documents:[],activities:[]},state="loading",message="",presence=[],activeUser=null,activeName="",page="overview",mode="monthly",anchor=today(),filter="",search="",editing=null,pendingSave=false,onlineState="";
 const dlg=$("#dialog");
-let requestPanel="letters",mdlSession=null;
+let requestPanel="letters",mdlSession=null,serviceFilter="trans-out";
+const mdl=window.DCCServices;
 const releaseHeld=()=>{const r=window.DCC_REQUESTS_CONFIG;return !r||r.releasePending===true||r.mode==="disabled"||r.zoomMode==="disabled"};
 // Supabase redirects failed Google OAuth attempts back with errors in the
 // URL query or hash. Surface them instead of silently showing the login form.
@@ -78,15 +79,41 @@ function overview(){
  '<section class="panel"><h2>Recent activity</h2>'+table(["Date","Activity","By"],recent.map(x=>[fmt(x.date),esc(x.type),esc(x._meta?.creator_name||"—")]))+"</section></div>";
 }
 function documents(){
- let a=data.documents.filter(d=>(!filter||d.status===filter||d.direction===filter)&&[d.docNo,d.title,d.owner,d.department,d.category].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.registered||"").localeCompare(a.registered||""));
+ let a=data.documents.filter(d=>(!filter||d.status===filter||d.direction===filter)&&[d.docNo,d.title,d.owner,d.department,d.category,mdl.byId(mdl.serviceOf(d))?.label].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.registered||"").localeCompare(a.registered||""));
  return'<section class="panel"><div class="between"><h2>Document Register</h2><span class="small">'+num(a.length)+' records</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search number, title, PIC..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All statuses / directions</option>'+option([...docStatuses,"Internal","Incoming","Outgoing","Unspecified"],filter)+'</select>'+act("csv-docs","Export CSV")+"</div>"+
- table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo)+(d.sourceRequestId?'<div class="small">Letter request</div>':""),'<span class="title">'+esc(d.title)+"</span>",esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
+ table(["Document No.","Title","Revision","Status","Due","Created by","Last edited by","Actions"],a.map(d=>[esc(d.docNo)+(d.sourceRequestId?'<div class="small">Letter request</div>':""),'<span class="title">'+esc(d.title)+"</span>"+(mdl.byId(mdl.serviceOf(d))?'<div class="small">'+esc(mdl.byId(mdl.serviceOf(d)).label)+"</div>":""),esc(d.revision||"—"),pill(d.status),fmt(d.due),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-doc:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
 }
 function activities(){
  let a=data.activities.filter(d=>inside(d.date)&&(!filter||d.type===filter||d.status===filter)&&[d.type,d.docNo,d.requestor,d.notes].join(" ").toLowerCase().includes(search.toLowerCase())).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
  return'<section class="panel"><div class="between"><h2>Activity Log</h2><span class="small">'+num(a.length)+' entries</span></div><div class="toolbar"><input id="dcc-search" placeholder="Search category, document, notes..." value="'+esc(search)+'"><select id="dcc-filter"><option value="">All categories / statuses</option>'+option([...actTypes,"Done","Ongoing"],filter)+'</select>'+act("csv-activities","Export CSV")+"</div>"+
  table(["Date","Category","Document","Quantity","Status","Created by","Last edited by","Actions"],a.map(d=>[fmt(d.date),esc(d.type),esc(d.docNo||"—"),num(d.quantity),pill(d.status),esc(d._meta?.creator_name||"—"),esc(d._meta?.editor_name||"—"),act("edit-act:"+d.id,"Edit")+act("history:"+d.id,"History")]))+"</section>";
 }
+function services(){
+ const def=mdl.byId(serviceFilter),rows=mdl.selected(data.documents,range(),def.id).filter(d=>[d.docNo,d.title,...def.fields.map(x=>mdl.value(d,x.key))].join(" ").toLowerCase().includes(search.toLowerCase()));
+ return '<section class="panel"><div class="between"><h2>'+esc(def.label)+'</h2><span class="small">'+num(rows.length)+' records in selected period</span></div><div class="toolbar"><label>Service category<select id="service-filter">'+mdl.defs.map(d=>'<option value="'+esc(d.id)+'" '+(d.id===def.id?'selected':'')+'>'+esc(d.label)+'</option>').join("")+'</select></label><label>Search<input id="dcc-search" placeholder="Number, subject or other field" value="'+esc(search)+'"></label></div>'+(def.format?'<div class="notice"><b>Numbering:</b> '+esc(def.format)+(def.example?' · Example: '+esc(def.example):'')+'</div>':'')+table(["No.",...def.fields.map(f=>esc(f.label)),"Actions"],rows.map((d,i)=>[i+1,...def.fields.map(f=>esc(f.type==="date"?fmt(mdl.value(d,f.key)):mdl.value(d,f.key))),act("service-edit:"+d.id,"Edit")+act("history:"+d.id,"History")]))+'</section>';
+}
+function serviceEditor(type,id){
+ const def=mdl.byId(type);if(!def)return;
+ const d=data.documents.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
+ const body=def.fields.map(f=>{
+  let v=mdl.value(d,f.key);if(f.key==="registered"&&!v)v=today();
+  if(d.sourceRequestId&&["docNo","registered"].includes(f.key))return '<label>'+esc(f.label)+'<input name="'+f.key+'" value="'+esc(f.type==="date"?fmt(v):v)+'" readonly required></label>';
+  return f.type==="date"?dateField(esc(f.label)+(f.required?" *":""),f.key,v,f.required):field(esc(f.label)+(f.required?" *":""),f.key,v,"text",f.required);
+ });
+ body.push(selectField("Workflow status","workflowStatus",docStatuses,d.status||"Draft"));
+ editing={kind:"doc",service:type,id:id||null,version:d._meta?.version??null};cloud.setEditing(id||null);
+ openModal((id?"Edit ":"Add ")+esc(def.label),(id?metadata(d):"")+(other.length?'<div class="notice warn">Also being edited by '+esc(other.map(x=>x.name).join(", "))+'</div>':"")+(def.format?'<div class="notice"><b>Numbering:</b> '+esc(def.format)+(def.example?'<br>Example: '+esc(def.example):'')+'</div>':"")+'<form id="edit-form"><div class="formgrid">'+body.join("")+'</div><p class="small">* Required. Row number is assigned automatically. Dates: DD-MM-YYYY.</p><div class="actions">'+(id&&!d.sourceRequestId?act("delete:doc:"+id,"Delete","danger"):"<span></span>")+'<button class="primary" id="save-record" type="submit">Save document</button></div><p id="edit-error" class="error-text" role="alert"></p></form>');
+}
+function monitoring(){
+ const m=mdl.monitor(data.documents,range(),periods()),overallMax=Math.max(1,...Object.values(m.counts));
+ const cards='<div class="grid">'+[["Total documents",m.total],["Letter Out",m.counts["Letter Out"]],["Letter In",m.counts["Letter In"]],["Transmittal",m.counts.Transmittal]].map(([k,v])=>'<div class="stat"><span class="muted">'+esc(k)+'</span><strong>'+num(v)+'</strong></div>').join("")+'</div>';
+ const summary='<section class="panel"><h2>Monitoring Document</h2><div class="mdl-horizontal">'+mdl.monitoringGroups.map(g=>'<div class="mdl-countrow"><span>'+esc(g)+'</span><div class="mdl-track"><div style="width:'+100*m.counts[g]/overallMax+'%"></div></div><b>'+num(m.counts[g])+'</b></div>').join("")+'</div></section>';
+ const graphs='<div class="mdl-chart-grid">'+mdl.monitoringGroups.map(g=>{const max=Math.max(1,...m.rows.map(p=>p.values[g]));return '<section class="panel"><div class="between"><h2>'+esc(g)+'</h2><b>'+num(m.counts[g])+'</b></div><div class="bars">'+m.rows.map((p,i)=>'<div class="barcol" title="'+esc(fmt(p.s)+' – '+fmt(p.e))+'"><small>'+num(p.values[g])+'</small><div class="bar '+(i===m.rows.length-1?"latest":"")+'" style="height:'+Math.max(2,105*p.values[g]/max)+'px"></div><span>'+esc(p.label)+'</span></div>').join("")+'</div></section>'}).join("")+'</div>';
+ const detail=mdl.monitor(data.documents,range(),mdl.days(range()));
+ const vendors=Object.create(null);for(const d of mdl.selected(data.documents,range(),"inspection")){const name=String(d.from||"Unspecified");vendors[name]=(vendors[name]||0)+1}
+ return cards+summary+graphs+'<section class="panel"><h2>Inspection reports by contractor / sender</h2>'+table(["Contractor / sender","Reports"],Object.entries(vendors).map(([k,v])=>[esc(k),num(v)]))+'</section><section class="panel"><h2>Daily monitoring register</h2>'+table(["Date",...mdl.monitoringGroups,"Total"],detail.rows.map(p=>[fmt(p.s),...mdl.monitoringGroups.map(g=>num(p.values[g])),num(p.total)]).concat([["<b>Total</b>",...mdl.monitoringGroups.map(g=>"<b>"+num(m.counts[g])+"</b>"),"<b>"+num(m.total)+"</b>"]]))+'</section>';
+}
+
 function reports(){
  const r=range(),log=data.activities.filter(a=>inside(a.date,r)),registered=data.documents.filter(d=>inside(d.registered,r)),completed=data.documents.filter(d=>inside(d.completed,r)&&done.has(d.status)),total=log.reduce((n,a)=>n+Number(a.quantity||0),0),minutes=log.reduce((n,a)=>n+Number(a.minutes||0),0),ongoing=log.filter(a=>a.status==="Ongoing").length;
  const stats=[["Documents registered",registered.length],["Documents completed",completed.length],["Activity entries",log.length],["Quantity incl. ongoing",total],["Minutes logged",minutes],["Ongoing entries",ongoing]];
@@ -98,7 +125,7 @@ function header(){
  $all("#nav button").forEach(n=>{const held=n.dataset.page==="requests"&&releaseHeld();n.hidden=held;n.style.display=held?"none":"";n.disabled=!isReady||held;n.classList.toggle("active",n.dataset.page===page)});
  $all("[data-mode]").forEach(n=>{n.disabled=!isReady;n.classList.toggle("active",n.dataset.mode===mode)});
  $("#period-prev").disabled=$("#period-next").disabled=!isReady;
- const labels={overview:"Workspace overview",documents:"Document Register",activities:"Activity Log",reports:"DCC Reports",requests:"Incoming Requests"};
+ const labels={overview:"Workspace overview",documents:"Document Register",services:"DCC Services",monitoring:"Monitoring Status",activities:"Activity Log",reports:"DCC Reports",requests:"Incoming Requests"};
  $("#page-title").textContent=isReady?labels[page]:state==="setup"?"Collaboration setup":state==="signed_out"?"Sign in to DCC":state==="onboarding"?"Create your DCC account":state==="denied"?"Access not approved":state==="error"?"Connection problem":"Connecting workspace";
  $("#page-subtitle").textContent=isReady?(page==="requests"?(requestPanel==="zoom"?(window.DCCZoom?.mode()==="live"?"Review Zoom meeting requests and manage scheduling accounts.":"Review demo Zoom meeting requests and scheduling conflicts."):"Review letter number requests and manage reservations."):"Shared documents and work activity · real-time team workspace"):"Invited members · equal access · shared secure records";
  const r=range();$("#period-label").textContent=fmt(r.start)+" – "+fmt(r.end);
@@ -107,7 +134,7 @@ function header(){
  $(".avatar").textContent=isReady?(activeName||"DCC").split(/\s+/).map(a=>a[0]).slice(0,2).join("").toUpperCase():"DCC";
  const root=$(".head-actions");let bar=$("#dcc-account-menu");if(!bar){bar=document.createElement("div");bar.id="dcc-account-menu";bar.className="member-header";root.insertBefore(bar,$(".avatar"))}
  bar.innerHTML=isReady?'<span class="connected-dot" title="Connected"></span><b>'+esc(activeName)+'</b><span class="online-chip" title="'+esc(onlineNames.join(", "))+'">'+num(presence.length)+' online</span>'+act("account-settings","My account")+act("sign-out","Sign out"):state==="onboarding"?act("sign-out","Sign out"):"";
- $("#heading-actions").innerHTML=!isReady?"":page==="documents"?(releaseHeld()?"":act("mdl-import","Import MDL"))+act("new-doc","+ Add document","primary"):page==="activities"?act("new-act","+ Add activity","primary") :page==="reports"?act("excel","Excel")+act("ppt","PowerPoint","primary"):page==="requests"?'<a class="req-button req-primary" href="'+(requestPanel==="zoom"?"request-zoom.html":"request.html")+'" target="_blank" rel="noopener">Open employee form ↗</a>':act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
+ $("#heading-actions").innerHTML=!isReady?"":page==="documents"?(releaseHeld()?"":act("mdl-import","Import MDL"))+act("mdl-export","Export MDL")+act("new-doc","+ Add document","primary"):page==="services"?act("mdl-export","Export MDL")+act("new-service","+ Add service record","primary"):page==="monitoring"?act("mdl-export","Export MDL"):page==="activities"?act("new-act","+ Add activity","primary") :page==="reports"?act("mdl-export","Export MDL")+act("excel","Excel")+act("ppt","PowerPoint","primary"):page==="requests"?'<a class="req-button req-primary" href="'+(requestPanel==="zoom"?"request-zoom.html":"request.html")+'" target="_blank" rel="noopener">Open employee form ↗</a>':act("new-doc","+ Add document","primary")+act("new-act","+ Add activity","primary");
 }
 function setupScreen(){
  return'<section class="panel setup-panel"><h2>Secure account setup required</h2><p>The private shared workspace has not been connected to a database yet. Login is disabled until the invited accounts and server-side access rules are configured.</p><div class="notice"><b>Administrator setup:</b> Create a Supabase project; run <code>supabase/schema.sql</code> and <code>supabase/username-auth.sql</code>; deploy <code>dcc-username-login</code>; invite the first two users and allowlist their UUIDs (more can be added later); then set <code>config.js</code> to the project URL and publishable key.</div><p>No passwords or private keys should be committed to GitHub. <b>Main</b> remains unchanged.</p><p><a href="https://github.com/ireneezheng/dccwebreport/tree/account" target="_blank" rel="noopener noreferrer">Account branch setup guide</a></p></section>';
@@ -137,12 +164,12 @@ function render(){
  header();
  if(state==="ready"&&page==="requests"){renderRequests();return;}
  clearRequestModule($("#request-module"));
- $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="onboarding"?onboardingScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
+ $("#app").innerHTML=state==="ready"?page==="overview"?overview():page==="documents"?documents():page==="services"?services():page==="monitoring"?monitoring():page==="activities"?activities():reports():state==="setup"?setupScreen():state==="signed_out"?loginScreen():state==="onboarding"?onboardingScreen():state==="denied"?deniedScreen():'<section class="panel setup-panel"><h2>'+esc(state==="error"?"Unable to connect":"Connecting")+'</h2><p>'+esc(message||"Checking your access to the shared DCC workspace.")+'</p>'+(state==="error"?act("retry","Retry connection"):"")+"</section>";
 }
 function openModal(title,content){$("#dialog-inner").innerHTML='<div class="between"><h2 id="modal-title">'+title+"</h2>"+act("close","✕")+"</div>"+content;dlg.showModal()}
 function closeModal(){if(mdlSession?.busy)return;mdlSession=null;cloud.setEditing(null);editing=null;pendingSave=false;dlg.close()}
 function docEditor(id){
- const d=data.documents.find(x=>x.id===id)||{},other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
+ const d=data.documents.find(x=>x.id===id)||{};if(d.serviceType&&mdl.byId(d.serviceType))return serviceEditor(d.serviceType,id);const other=presence.filter(x=>x.user_id!==activeUser?.id&&x.editing===id);
  const body=[
  (d.sourceRequestId?'<label>Document Number<input name="docNo" value="'+esc(d.docNo)+'" readonly required></label>':field("Document Number","docNo",d.docNo||"","text",true)),field("Title","title",d.title||"","text",true),
  selectField("Category","category",docTypes,d.category||docTypes[0]),
@@ -174,7 +201,18 @@ function actEditor(id){
 async function saveEditor(ev){
  ev.preventDefault();if(pendingSave||!editing)return;
  const form=ev.target,raw=Object.fromEntries(new FormData(form).entries()),kind=editing.kind;
- for(const k of(kind==="doc"?["registered","due","completed"]:["date"])){const v=iso(raw[k]);if(v===null){$("#edit-error").textContent="Invalid "+k+" date. Please use DD-MM-YYYY.";return}raw[k]=v}
+ for(const k of(editing.service?mdl.byId(editing.service).fields.filter(x=>x.type==="date").map(x=>x.key):kind==="doc"?["registered","due","completed"]:["date"])){const v=iso(raw[k]);if(v===null){$("#edit-error").textContent="Invalid "+k+" date. Please use DD-MM-YYYY.";return}raw[k]=v}
+ if(editing.service){
+   const old=data.documents.find(d=>d.id===editing.id);
+   raw.docNo=String(raw.docNo||"").trim();raw.title=String(raw.title||"").trim();
+   const issue=mdl.validate(editing.service,raw,{checkNumber:!old||old.docNo!==raw.docNo||mdl.serviceDate(old)!==raw.registered});
+   if(issue){$("#edit-error").textContent=issue;return}
+   raw.serviceType=editing.service;
+   raw.category=old?.category||(editing.service==="contract"?"Contract / Agreement":editing.service.startsWith("letter-")?"Letter / Correspondence":"Other");
+   raw.direction=old?.direction||(["letter-in","trans-in"].includes(editing.service)?"Incoming":["letter-out","trans-out"].includes(editing.service)?"Outgoing":"Internal");
+   raw.status=raw.workflowStatus||old?.status||"Draft";delete raw.workflowStatus;
+   if(old?.letterDate)raw.registered=old.registered;
+ }
  if(kind==="doc"){
    const collision=data.documents.find(d=>String(d.docNo||"").trim().toLowerCase()===String(raw.docNo||"").trim().toLowerCase()&&d.id!==editing.id);
    if(collision){$("#edit-error").textContent="This document number is already registered.";return}
@@ -297,6 +335,9 @@ document.addEventListener("click",async ev=>{
  if(cmd==="mdl-commit"){await commitMDL();return}
  if(cmd==="account-settings"){accountSettings();return}
  if(cmd==="google-login"){try{await cloud.signInWithGoogle()}catch(err){notice(err.message||"Google Sign-In failed","error")}return}
+ if(cmd==="mdl-export"){try{mdl.exportMDL(data.documents,range(),window.XLSX)}catch(err){notice("MDL export failed: "+err.message,"error")}return}
+ if(cmd==="new-service"){serviceEditor(serviceFilter);return}
+ if(cmd.startsWith("service-edit:")){const id=cmd.slice(13),d=data.documents.find(x=>x.id===id);if(d)serviceEditor(mdl.serviceOf(d),id);return}
  if(cmd==="new-doc"){docEditor();return}if(cmd==="new-act"){actEditor();return}
  if(cmd.startsWith("edit-doc:")){docEditor(cmd.slice(9));return}
  if(cmd.startsWith("edit-act:")){actEditor(cmd.slice(9));return}
@@ -349,7 +390,7 @@ document.addEventListener("input",ev=>{
  if(ev.target.id!=="dcc-search")return;
  search=ev.target.value;const n=ev.target.selectionStart;render();const el=$("#dcc-search");if(el){el.focus();el.setSelectionRange(n,n)}
 });
-document.addEventListener("change",ev=>{if(ev.target.id==="dcc-filter"){filter=ev.target.value;render()}});
+document.addEventListener("change",ev=>{if(ev.target.id==="dcc-filter"){filter=ev.target.value;render()}if(ev.target.id==="service-filter"){serviceFilter=ev.target.value;render()}});
 $all("#nav button").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready"||(b.dataset.page==="requests"&&releaseHeld()))return;page=b.dataset.page;filter=search="";render()}));
 $all("[data-mode]").forEach(b=>b.addEventListener("click",()=>{if(state!=="ready")return;mode=b.dataset.mode;render()}));
 $("#period-prev").onclick=()=>{if(state==="ready")move(-1)};$("#period-next").onclick=()=>{if(state==="ready")move(1)};

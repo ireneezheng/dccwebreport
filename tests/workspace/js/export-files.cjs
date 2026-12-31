@@ -33,6 +33,19 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"dcc-export-qa-"));
   const parsed=imp.prepare(read.rows("MDL"),1),row=imp.mapRows(parsed,imp.autoMap(parsed.headers))[0];
   assert.equal(row.record.docNo,"0001");assert.equal(row.record.registered,"2026-12-29");assert.equal(row.record.revision,"00");assert.equal(row.error,"");
   console.log("PASS: real exported MDL round-trip, Excel date cell and padded document/revision values");
+  const mdl=require("../../../services.js");
+  const reg=[{serviceType:"mou",docNo:"0001",registered:"2027-01-01",title:"MOU QA",to:"Partner",owner:"QA"},{serviceType:"mom",docNo:"OLD",registered:"2026-12-31",title:"Previous year"}];
+  mdl.exportMDL(reg,{start:"2027-01-01",end:"2027-01-31"},shim);
+  const mdlFile=XLSX.readFile(path.join(dir,"MDL-2027-01-01-2027-01-31.xlsx"),{cellNF:true});
+  assert.equal(mdlFile.Sheets.MOU.B9.v,"0001");
+  assert.equal(mdlFile.Sheets.MOU.D9.t,"n");
+  assert.equal(mdlFile.Sheets.MOU.D9.z,"dd-mm-yyyy");
+  assert.equal(mdlFile.Sheets.MOU.D9.v,46388);
+  assert.equal(mdlFile.Sheets.MOM.B9,undefined);
+  const monitoring=XLSX.utils.sheet_to_json(mdlFile.Sheets["Monitoring Status (2)"],{header:1});
+  assert.equal(monitoring.at(-1).at(-1),1);
+  console.log("PASS: actual MDL service workbook opens with reference headers, real Excel dates and matching monitoring totals");
+
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});
 

@@ -57,7 +57,7 @@ const mock=String.raw`
   try{res.setHeader("Content-Type",mime[path.extname(file)]||"application/octet-stream");res.end(await fs.readFile(file))}catch{res.writeHead(404).end()}
  });
  await new Promise(r=>server.listen(0,"127.0.0.1",r));const base="http://127.0.0.1:"+server.address().port+"/";
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,...(process.env.DCC_CHROMIUM_PATH?{executablePath:process.env.DCC_CHROMIUM_PATH}:{})});
  try{
   const ctx=await browser.newContext({acceptDownloads:true,viewport:{width:1365,height:900}});
   await ctx.route("**/*",r=>{
@@ -86,6 +86,30 @@ const mock=String.raw`
   assert.equal(await p.locator('[data-page="documents"]').isDisabled(),true);
   await p.getByRole("button",{name:"Continue with Google"}).click();
   await p.getByRole("heading",{name:"Workspace overview"}).waitFor();
+  await p.locator('[data-page="services"]').click();
+  await p.locator("#service-filter").selectOption("mou");
+  await p.getByRole("button",{name:"+ Add service record",exact:true}).click();
+  const service=p.locator("#dialog");
+  await service.locator('[name="docNo"]').fill("QA-MOU-001");
+  await service.locator('[name="to"]').fill("QA partner");
+  await service.locator('[name="title"]').fill("QA MOU");
+  await service.locator('[name="owner"]').fill("QA Editor");
+  await service.getByRole("button",{name:"Save document"}).click();
+  await p.getByText("QA-MOU-001",{exact:true}).waitFor();
+  await p.getByRole("row").filter({hasText:"QA-MOU-001"}).getByRole("button",{name:"Edit",exact:true}).click();
+  await service.locator('[name="title"]').fill("QA MOU revised");
+  await service.getByRole("button",{name:"Save document"}).click();
+  await p.getByText("QA MOU revised",{exact:true}).waitFor();
+  await p.locator('[data-page="monitoring"]').click();
+  await p.getByRole("heading",{name:"Daily monitoring register"}).waitFor();
+  assert.equal(await p.locator(".mdl-countrow").filter({hasText:"MOU"}).locator("b").innerText(),"1");
+  // Remove the temporary synthetic record to avoid affecting existing assertions.
+  await p.locator('[data-page="services"]').click();
+  await p.getByRole("row").filter({hasText:"QA-MOU-001"}).getByRole("button",{name:"Edit",exact:true}).click();
+  p.once("dialog",d=>d.accept());
+  await service.getByRole("button",{name:"Delete",exact:true}).click();
+  await p.getByText("QA-MOU-001",{exact:true}).waitFor({state:"detached"});
+  await p.locator('[data-page="overview"]').click();
   await p.getByRole("button",{name:"Sign out"}).click();
   await p.getByRole("heading",{name:"Welcome back"}).waitFor();
   await p.getByLabel("Username").fill("qa_editor");await p.getByLabel("Password",{exact:true}).fill("wrong-password");
