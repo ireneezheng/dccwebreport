@@ -1,6 +1,7 @@
 // Public gateway: only verified, rate-limited, token-bound employee RPCs.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, token=/^[a-f0-9]{64}$/;
-const types=new Set(["trans-out","trans-in","contract","ncr","memo","mom","moc","mou"]);
+// Only new public submissions use this allowlist; existing requests remain trackable.
+const types=new Set(["ncr","memo","mom","moc","mou"]);
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 const bad=()=>new HttpError(400,"Invalid request information or tracking code.");
 function str(v,max){if(typeof v!=="string"||!v.trim()||v.trim().length>max)throw bad();return v.trim()}

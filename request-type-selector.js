@@ -5,7 +5,7 @@
  if(!picker)return;
  const config=window.DCC_REQUESTS_CONFIG;
  if(!config||config.releasePending===true)return;
- const defs=window.DCCServices.defs.slice(0,8);
+ const defs=window.DCCServices.publicRequestDefs;
  const entries=[];
  if(["live","demo"].includes(config.mode))entries.push({id:"letter",label:"Letter Number",href:"request.html"});
  const zoomMode=["live","demo"].includes(config.zoomMode)?config.zoomMode:config.mode==="demo"&&config.zoomMode==null?"demo":"disabled";

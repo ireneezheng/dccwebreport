@@ -19,7 +19,8 @@ function mountPublic(root){
  if(api.mode()!=="live"){disabled(root);return}
  let cfg;try{cfg=api.config()}catch(e){disabled(root);return}
  const requestedType=new URLSearchParams(window.location.search).get("type");
- const selectedType=defs.find(d=>d.id===requestedType)||defs[0];
+ const publicDefs=mdl.publicRequestDefs;
+ const selectedType=publicDefs.find(d=>d.id===requestedType)||publicDefs[0];
  let widget=null,captcha="",generation=0,current=null,busy=false,key=crypto.randomUUID(),token;
  function randomToken(){return [...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,"0")).join("")}
  token=randomToken();
@@ -39,7 +40,7 @@ function mountPublic(root){
  root.addEventListener("submit",async e=>{
   const f=e.target,action=f.dataset.public;if(!action)return;e.preventDefault();if(busy)return;err("");if(!captcha){err("Complete security verification first.");return}
   const values=Object.fromEntries(new FormData(f));let payload,secret;
-  if(action==="submit"){payload={serviceType:values.serviceType,name:values.name,department:values.department,fields:readFields(f)};secret=token}
+  if(action==="submit"){payload={serviceType:selectedType.id,name:values.name,department:values.department,fields:readFields(f)};secret=token}
   else if(action==="status"){payload={id:values.id.trim()};secret=values.token.trim()}
   else {payload={id:current.r.id,version:current.r.version,fields:readFields(f)};secret=current.secret}
   busy=true;const button=f.querySelector('[type="submit"]');button.disabled=true;

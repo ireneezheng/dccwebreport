@@ -217,12 +217,12 @@ const mock=String.raw`
   });
   const employee=await svc.newPage();await employee.goto(base+"request.html");
   const picker=employee.getByRole("combobox",{name:"Request Type",exact:true});
-  const publicTypes=["letter","zoom","trans-out","trans-in","contract","ncr","memo","mom","moc","mou"];
+  const publicTypes=["letter","zoom","ncr","memo","mom","moc","mou"];
   assert.deepEqual(await picker.locator("option").evaluateAll(options=>options.map(o=>o.value)),publicTypes);
   assert.equal(await picker.inputValue(),"letter");
   await picker.selectOption("zoom");await employee.waitForURL("**/request-zoom.html");
   assert.equal(await picker.inputValue(),"zoom");await employee.locator("#zoom-form").waitFor();
-  const serviceDefs=require("../../../services.js").defs.slice(0,8);
+  const serviceDefs=require("../../../services.js").publicRequestDefs;
   for(const d of serviceDefs){
     await picker.selectOption(d.id);await employee.waitForURL("**/request-services.html?type="+d.id);
     await employee.getByRole("heading",{name:d.label,exact:true}).waitFor();
@@ -232,13 +232,17 @@ const mock=String.raw`
     assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),d.fields.map(f=>"field-"+f.key));
     assert.equal(await employee.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
-  await employee.goto(base+"request-services.html?type=letter-out");
-  await employee.getByRole("heading",{name:serviceDefs[0].label,exact:true}).waitFor();
-  assert.equal(await picker.inputValue(),"trans-out");
+  for(const excluded of ["trans-out","trans-in","contract","letter-out"]){
+    await employee.goto(base+"request-services.html?type="+excluded);
+    await employee.getByRole("heading",{name:serviceDefs[0].label,exact:true}).waitFor();
+    assert.equal(await picker.inputValue(),"ncr");
+    assert.equal(await employee.locator('input[name="serviceType"]').inputValue(),"ncr");
+    assert.deepEqual(await picker.locator("option").evaluateAll(options=>options.map(o=>o.value)),publicTypes);
+  }
   await picker.selectOption("letter");await employee.waitForURL("**/request.html");
   assert.equal(await picker.inputValue(),"letter");
   await picker.selectOption("mou");await employee.waitForURL("**/request-services.html?type=mou");
-  console.log("PASS: accessible employee dropdown, all 10 request types, category-specific fields, mobile layout, internal category fallback");
+  console.log("PASS: accessible employee dropdown, all 7 request types, category-specific fields, mobile layout, internal category fallback");
   await employee.locator('[name="name"]').fill("QA");await employee.locator('[name="department"]').fill("DCC");
   await employee.locator('[name="field-title"]').fill("Service MOU QA");
   await employee.getByRole("button",{name:"Submit request",exact:true}).click();

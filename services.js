@@ -35,6 +35,9 @@ const defs=[
  def("fepe","FEPE","FEPE",basic),
  def("das","DAS","DAS",inspect.map(x=>x.key==="docNo"?no("Document DAS No."):x))
 ];
+// Public request eligibility is separate from the internal MDL registry.
+const publicRequestIds=new Set(["ncr","memo","mom","moc","mou"]);
+const publicRequestDefs=defs.filter(d=>publicRequestIds.has(d.id));
 const byId=id=>defs.find(d=>d.id===id);
 function serviceOf(d){
  if(byId(d.serviceType))return d.serviceType;
@@ -89,5 +92,5 @@ function exportBook(docs,r,XLSX){
  return w;
 }
 function exportMDL(docs,r,XLSX){if(!XLSX?.utils)throw Error("Excel library unavailable. Reload the page.");const w=exportBook(docs,r,XLSX);XLSX.writeFile(w,"MDL-"+r.start+"-"+r.end+".xlsx");return w}
-return {defs,byId,serviceOf,serviceDate,selected,value,validate,monitor,monitoringGroups,days,exportBook,exportMDL};
+return {defs,publicRequestDefs,byId,serviceOf,serviceDate,selected,value,validate,monitor,monitoringGroups,days,exportBook,exportMDL};
 });
