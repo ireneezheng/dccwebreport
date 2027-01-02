@@ -33,6 +33,16 @@ do $$ declare r uuid:=current_setting('dcc.qa.req')::uuid; begin
  begin perform public.dcc_service_submit(gen_random_uuid(),repeat('a',64),'letter-out','QA','DCC','{"title":"QA","registered":"2027-01-01"}'); raise exception 'Unsupported type allowed'; exception when invalid_parameter_value then null; end;
  begin perform public.dcc_service_employee(r,repeat('b',64),'status'); raise exception 'Wrong token allowed'; exception when invalid_parameter_value then null; end;
 end $$;
+select public.dcc_service_submit('73000000-0000-0000-0000-000000000009',repeat('d',64),'ncr',null,null,'{"registered":"2027-01-02","title":"QA NCR","owner":"QA Preparer"}') as ncr_req \gset
+select set_config('dcc.qa.ncr_req',:'ncr_req',true);
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
+ if public.dcc_service_submit('73000000-0000-0000-0000-000000000009',repeat('d',64),'ncr',null,null,'{"registered":"2027-01-02","title":"QA NCR","owner":"QA Preparer"}')<>r then raise exception 'NCR duplicate submission'; end if;
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('d',64),'ncr',null,null,'{"title":"QA NCR","registered":"2027-01-02"}'); raise exception 'Missing NCR Prepared By allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('d',64),'ncr',null,null,'{"title":"QA NCR","owner":"QA Preparer"}'); raise exception 'Missing NCR Date allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('d',64),'ncr',null,null,'{"registered":"2027-01-02","owner":"QA Preparer"}'); raise exception 'Missing NCR Subject allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('d',64),'ncr',null,null,'{"registered":"2027-01-02","title":"QA NCR","owner":"QA Preparer","docNo":"forged"}'); raise exception 'NCR user supplied admin field'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('d',64),'mou','QA',null,'{"registered":"2027-01-02","title":"QA MOU"}'); raise exception 'Non-NCR department requirement removed'; exception when invalid_parameter_value then null; end;
+end $$;
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000002',true);
@@ -41,13 +51,30 @@ do $$ begin
 end $$;
 select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000001',true);
 select public.dcc_service_admin_action(:'req',1,'revise','Add destination');
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
+ if not exists(select 1 from public.dcc_service_admin_queue() q where q->>'id'=r::text and q->>'requester_name'='QA Preparer' and q->>'department'='' and q->'fields'='{"registered":"2027-01-02","title":"QA NCR","owner":"QA Preparer"}'::jsonb) then raise exception 'Incorrect NCR employee request metadata'; end if;
+end $$;
+select public.dcc_service_admin_action(:'ncr_req',1,'revise','Check subject');
 reset role;
 set local role service_role;
 select public.dcc_service_employee(:'req',repeat('a',64),'revise','{"title":"QA MOU","registered":"2027-01-01","to":"QA Partner"}',2);
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
+ begin perform public.dcc_service_employee(r,repeat('d',64),'revise','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer","rackNo":"forged"}',2); raise exception 'NCR user edited admin-only field during revision'; exception when invalid_parameter_value then null; end;
+end $$;
+select public.dcc_service_employee(:'ncr_req',repeat('d',64),'revise','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer"}',2);
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000001',true);
 select public.dcc_service_admin_action(:'req',3,'accept');
+select public.dcc_service_admin_action(:'ncr_req',3,'accept');
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
+ if exists(select 1 from public.dcc_records where id='service-request-'||r::text) then raise exception 'NCR entered MDL before completion'; end if;
+ begin perform public.dcc_service_admin_action(r,4,'complete','','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer"}'); raise exception 'NCR completion allowed missing document number'; exception when invalid_parameter_value then null; end;
+end $$;
+select public.dcc_service_admin_action(:'ncr_req',4,'complete','','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer","docNo":"SLK-KTG1-ST-NCR-MNT-DFE-012027-0099","hardCopy":"Yes","rackNo":"R1","remarks":"Completed by DCC"}');
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
+ if not exists(select 1 from public.dcc_records where id='service-request-'||r::text and payload->>'docNo'='SLK-KTG1-ST-NCR-MNT-DFE-012027-0099' and payload->>'rackNo'='R1' and payload->>'owner'='QA Preparer') then raise exception 'NCR admin fields not registered in MDL'; end if;
+end $$;
 do $$ declare r uuid:=current_setting('dcc.qa.req')::uuid; begin
  if exists(select 1 from public.dcc_records where id='service-request-'||r::text) then raise exception 'Accept wrote MDL'; end if;
  begin perform public.dcc_service_admin_action(r,4,'complete','','{"title":"QA MOU","registered":"2027-01-01","to":"QA Partner"}'); raise exception 'Missing mandatory fields allowed'; exception when invalid_parameter_value then null; end;
@@ -63,7 +90,7 @@ end $$;
 reset role;
 do $$ begin
  if (select count(*) from public.dcc_service_request_history where request_id=current_setting('dcc.qa.req')::uuid and event='Completed')<>1 then raise exception 'Completion audit duplicated'; end if;
- if (select count(*) from public.dcc_service_requests where status='Completed')<>1 then raise exception 'Missing final status'; end if;
+ if (select count(*) from public.dcc_service_requests where status='Completed')<>2 then raise exception 'Missing final status'; end if;
 end $$;
 rollback;
 \echo PASS: service request authorization, revision, mandatory completion, exact-once MDL, tracking privacy and audit

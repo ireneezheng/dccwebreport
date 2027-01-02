@@ -195,7 +195,22 @@ const mock=String.raw`
     const row={id:"73000000-0000-0000-0000-000000000001",service_type:"mou",requester_name:"QA Employee",department:"DCC",status:"Pending Approval",version:1,fields:{title:"Service MOU QA",registered:"2026-12-29",to:"QA Partner"},history:[]};
     window.DCCServiceRequestAPI={
       mode:()=>"live",config:()=>({siteKey:"test"}),
-      employee:async(action,p,token)=>{if(action==="submit"){if(p.serviceType!=="mou"||p.fields.title!=="Service MOU QA")throw Error("Incorrect category or fields");return {id:row.id}};if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}},
+      employee:async(action,p,token)=>{
+        const ncr={id:"73000000-0000-0000-0000-000000000009",service_type:"ncr",fields:{registered:"2027-01-02",title:"NCR QA",owner:"QA Preparer",docNo:"Legacy internal number"}};
+        if(action==="submit"){
+          if(p.serviceType==="ncr"){
+            if(Object.keys(p.fields).sort().join(",")!=="owner,registered,title"||p.fields.owner!=="QA Preparer"||p.fields.title!=="NCR QA"||p.fields.registered!=="2027-01-02"||"name" in p||"department" in p)throw Error("Incorrect NCR employee fields");
+            return {id:ncr.id};
+          }
+          if(p.serviceType!=="mou"||p.fields.title!=="Service MOU QA")throw Error("Incorrect category or fields");return {id:row.id};
+        }
+        if(p.id===ncr.id){
+          if(action==="status")return {request:{...ncr,status:"Revision Requested",note:"Check subject",version:2}};
+          if(Object.keys(p.fields).sort().join(",")!=="owner,registered,title")throw Error("Incorrect NCR revision fields");
+          return {request:{...ncr,status:"Pending Approval",fields:{...ncr.fields,...p.fields},version:3}};
+        }
+        if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}
+      },
       queue:async()=>[structuredClone(row)],
       action:async(client,id,v,action,note,fields)=>{
         if(v!==row.version)throw Error("Stale QA request");
@@ -231,7 +246,7 @@ const mock=String.raw`
     assert.equal(await employee.locator('select[name="serviceType"]').count(),0);
     assert.equal(await employee.getByRole("button",{name:"New service request",exact:true}).count(),0);
     assert.equal(await employee.getByRole("button",{name:"Track / revise request",exact:true}).count(),0);
-    assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),d.fields.map(f=>"field-"+f.key));
+    assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),(d.id==="ncr"?["field-registered","field-title","field-owner"]:d.fields.map(f=>"field-"+f.key)));
     assert.equal(await employee.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   for(const excluded of ["trans-out","trans-in","contract","letter-out"]){
@@ -241,6 +256,26 @@ const mock=String.raw`
     assert.equal(await employee.locator('input[name="serviceType"]').inputValue(),"ncr");
     assert.deepEqual(await picker.locator("option").evaluateAll(options=>options.map(o=>o.value)),publicTypes);
   }
+  await employee.goto(base+"request-services.html?type=ncr");
+  await employee.getByRole("heading",{name:"Non-Conformance Report (NCR)",exact:true}).waitFor();
+  assert.deepEqual(await employee.locator('[data-public="submit"] input[required]').evaluateAll(inputs=>inputs.map(f=>f.name)),["field-registered","field-title","field-owner"]);
+  assert.equal(await employee.locator('[name="name"],[name="department"],[name="field-docNo"]').count(),0);
+  await employee.locator('[name="field-registered"]').fill("2027-01-02");
+  await employee.locator('[name="field-title"]').fill("NCR QA");
+  await employee.getByRole("button",{name:"Submit request",exact:true}).click();
+  assert.equal(await employee.locator('[name="field-owner"]').evaluate(el=>el.validity.valueMissing),true);
+  await employee.locator('[name="field-owner"]').fill("QA Preparer");
+  await employee.getByRole("button",{name:"Submit request",exact:true}).click();
+  await employee.getByRole("heading",{name:"Request submitted"}).waitFor();
+  await employee.getByRole("link",{name:"Track request",exact:true}).click();
+  await employee.getByRole("button",{name:"Check status",exact:true}).click();
+  await employee.getByText("Check subject",{exact:true}).waitFor();
+  assert.deepEqual(await employee.locator('[data-public="revise"] input[required]').evaluateAll(inputs=>inputs.map(f=>f.name)),["field-registered","field-title","field-owner"]);
+  assert.equal(await employee.locator('[name="field-docNo"]').count(),0);
+  await employee.locator('[name="field-title"]').fill("NCR QA revised");
+  await employee.getByRole("button",{name:"Resubmit revised request"}).click();
+  await employee.getByText("Pending Approval",{exact:false}).waitFor();
+  console.log("PASS: NCR employee form and revision require only date, subject and prepared by");
   await picker.selectOption("letter");await employee.waitForURL("**/request.html");
   assert.equal(await picker.inputValue(),"letter");
   await picker.selectOption("mou");await employee.waitForURL("**/request-services.html?type=mou");

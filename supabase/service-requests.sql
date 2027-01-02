@@ -100,7 +100,7 @@ begin
   end if;
   result:=result||jsonb_build_object(k,v);
  end loop;
- for k in select jsonb_array_elements_text(case when p_complete then spec->'required' else '["title","registered"]'::jsonb end) loop
+ for k in select jsonb_array_elements_text(case when p_complete then spec->'required' when p_type='ncr' then '["registered","title","owner"]'::jsonb else '["title","registered"]'::jsonb end) loop
   if coalesce(result->>k,'')='' then raise exception 'Required field missing: %',k using errcode='22023'; end if;
  end loop;
  if coalesce(result->>'endDate','')<>'' and (result->>'endDate')::date < (result->>'registered')::date then raise exception 'Contract end date precedes start date' using errcode='22023'; end if;
@@ -117,8 +117,14 @@ create or replace function public.dcc_service_submit(p_key uuid,p_token text,p_t
 returns uuid language plpgsql security definer set search_path='' as $$
 declare cleaned jsonb; h text; t text; r public.dcc_service_requests%rowtype;
 begin
- if p_key is null or p_token is null or p_token !~ '^[a-f0-9]{64}$' or coalesce(char_length(btrim(p_name)),0) not between 1 and 100 or coalesce(char_length(btrim(p_department)),0) not between 1 and 80 then raise exception 'Invalid request information' using errcode='22023'; end if;
+ if p_key is null or p_token is null or p_token !~ '^[a-f0-9]{64}$' then raise exception 'Invalid request information' using errcode='22023'; end if;
  cleaned:=public.dcc_service_validate(p_type,p_fields,false);
+ if p_type='ncr' then
+  if exists(select 1 from jsonb_object_keys(cleaned) k where k not in ('registered','title','owner')) or char_length(cleaned->>'owner')>100 then raise exception 'NCR employee fields are limited to Date, Document Subject and Prepared By' using errcode='22023'; end if;
+  p_name:=cleaned->>'owner'; p_department:='';
+ elsif coalesce(char_length(btrim(p_name)),0) not between 1 and 100 or coalesce(char_length(btrim(p_department)),0) not between 1 and 80 then
+  raise exception 'Invalid request information' using errcode='22023';
+ end if;
  h:=encode(sha256(convert_to(jsonb_build_array(p_type,btrim(p_name),btrim(p_department),cleaned)::text,'UTF8')),'hex'); t:=encode(sha256(convert_to(p_token,'UTF8')),'hex');
  insert into public.dcc_service_requests(request_key,token_hash,initial_hash,service_type,requester_name,department,fields)
  values(p_key,t,h,p_type,btrim(p_name),btrim(p_department),cleaned) on conflict(request_key) do nothing returning * into r;
@@ -129,14 +135,20 @@ begin
 end $$;
 create or replace function public.dcc_service_employee(p_id uuid,p_token text,p_action text,p_fields jsonb default null,p_version integer default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare r public.dcc_service_requests%rowtype;
+declare r public.dcc_service_requests%rowtype; cleaned jsonb;
 begin
  if p_token is null or p_token !~ '^[a-f0-9]{64}$' then raise exception 'Invalid request reference or code' using errcode='22023'; end if;
  select * into r from public.dcc_service_requests where id=p_id and token_hash=encode(sha256(convert_to(p_token,'UTF8')),'hex') for update;
  if not found then raise exception 'Invalid request reference or code' using errcode='22023'; end if;
  if p_action='revise' then
   if r.status<>'Revision Requested' or r.version is distinct from p_version then raise exception 'Request changed; check status again' using errcode='22023'; end if;
-  update public.dcc_service_requests set fields=public.dcc_service_validate(r.service_type,p_fields,false),status='Pending Approval',version=version+1,updated_at=now(),note='' where id=r.id returning * into r;
+  cleaned:=public.dcc_service_validate(r.service_type,p_fields,false);
+  if r.service_type='ncr' then
+   if exists(select 1 from jsonb_object_keys(cleaned) k where k not in ('registered','title','owner')) or char_length(cleaned->>'owner')>100 then raise exception 'NCR employee fields are limited to Date, Document Subject and Prepared By' using errcode='22023'; end if;
+   -- Preserve legacy/internal NCR fields instead of erasing them on revision.
+   cleaned:=r.fields||cleaned;
+  end if;
+  update public.dcc_service_requests set fields=cleaned,status='Pending Approval',version=version+1,updated_at=now(),note='' where id=r.id returning * into r;
   insert into public.dcc_service_request_history(request_id,event) values(r.id,'Resubmitted');
  elsif p_action<>'status' then raise exception 'Unknown action' using errcode='22023'; end if;
  return jsonb_build_object('id',r.id,'service_type',r.service_type,'status',r.status,'fields',r.fields,'version',r.version,'note',r.note,'created_at',r.created_at,'updated_at',r.updated_at);

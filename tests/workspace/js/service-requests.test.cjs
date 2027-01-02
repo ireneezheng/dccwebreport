@@ -10,13 +10,27 @@ test("new public submission whitelist agrees with MDL registry without removing 
  const allowed=mdl.publicRequestDefs.map(d=>d.id);
  assert.deepEqual(allowed,["ncr","memo","mom","moc","mou"]);
  for(const d of mdl.defs){
-  const req={...body,payload:{...body.payload,serviceType:d.id}};
+  const req={...body,payload:{...body.payload,serviceType:d.id,fields:d.id==="ncr"?{registered:"2027-01-01",title:"NCR QA",owner:"QA"}:body.payload.fields}};
   if(allowed.includes(d.id))assert.equal(validate(req).params.p_type,d.id);
   else assert.throws(()=>validate(req),/Invalid request information/);
  }
  // Tracking and revision are token-bound and do not depend on a new-submission category.
  assert.equal(validate({...body,action:"status",payload:{id}}).params.p_id,id);
  assert.equal(validate({...body,action:"revise",payload:{id,version:2,fields:{title:"Legacy request"}}}).params.p_version,2);
+});
+test("NCR public submission accepts exactly Date, Document Subject and Prepared By without separate employee metadata",async()=>{
+ const {validate}=await import("../../../supabase/functions/dcc-service-request/handler.mjs");
+ const fields={registered:"2027-01-01",title:"NCR QA",owner:"QA Preparer"};
+ const request={...body,payload:{serviceType:"ncr",fields}};
+ const result=validate(request);assert.deepEqual(result.params,{p_key:id,p_token:token,p_type:"ncr",p_name:"QA Preparer",p_department:"",p_fields:fields});
+ for(const key of Object.keys(fields)){
+  const copy={...fields};delete copy[key];
+  assert.throws(()=>validate({...request,payload:{...request.payload,fields:copy}}),/Invalid request information/);
+  assert.throws(()=>validate({...request,payload:{...request.payload,fields:{...fields,[key]:" "}}}),/Invalid request information/);
+ }
+ for(const key of ["docNo","hardCopy","rackNo","remarks"]){
+  assert.throws(()=>validate({...request,payload:{...request.payload,fields:{...fields,[key]:"admin only"}}}),/Invalid request information/);
+ }
 });
 test("employee gateway enforces allowed origin, challenge, whitelist and invokes only private RPC",async()=>{
  const {createHandler}=await import("../../../supabase/functions/dcc-service-request/handler.mjs");const calls=[];

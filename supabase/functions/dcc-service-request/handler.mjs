@@ -11,7 +11,12 @@ export function validate(body){
  const p=body.payload, challenge=str(body.challenge,2048);
  if(body.action==="submit"){
   if(!uuid.test(body.key||"")||!types.has(p.serviceType))throw bad();
-  return {action:"submit",challenge,bucket:"submit:"+body.key,params:{p_key:body.key,p_token:body.token,p_type:p.serviceType,p_name:str(p.name,100),p_department:str(p.department,80),p_fields:fields(p.fields)}};
+  const data=fields(p.fields);let name,department;
+  if(p.serviceType==="ncr"){
+   if(Object.keys(data).length!==3||!["registered","title","owner"].every(k=>Object.hasOwn(data,k)))throw bad();
+   name=str(data.owner,100);str(data.registered,10);str(data.title,1000);department="";
+  }else{name=str(p.name,100);department=str(p.department,80)}
+  return {action:"submit",challenge,bucket:"submit:"+body.key,params:{p_key:body.key,p_token:body.token,p_type:p.serviceType,p_name:name,p_department:department,p_fields:data}};
  }
  if(!["status","revise"].includes(body.action)||!uuid.test(p.id||""))throw bad();
  const revise=body.action==="revise";if(revise&&(!Number.isInteger(p.version)||p.version<1))throw bad();
