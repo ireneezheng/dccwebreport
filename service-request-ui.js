@@ -18,25 +18,27 @@ function turnstile(){
 function mountPublic(root){
  if(api.mode()!=="live"){disabled(root);return}
  let cfg;try{cfg=api.config()}catch(e){disabled(root);return}
- const requestedType=new URLSearchParams(window.location.search).get("type");
+ const params=new URLSearchParams(window.location.search),requestedType=params.get("type");
  const publicDefs=mdl.publicRequestDefs;
  const selectedType=publicDefs.find(d=>d.id===requestedType)||publicDefs[0];
+ const newHref="request-services.html?type="+encodeURIComponent(selectedType.id),trackHref=newHref+"&view=track";
+ const backLink='<p><a class="req-link" href="'+esc(newHref)+'">Back to request form</a></p>';
  let widget=null,captcha="",generation=0,current=null,busy=false,key=crypto.randomUUID(),token;
  function randomToken(){return [...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,"0")).join("")}
  token=randomToken();
  const err=x=>{const e=root.querySelector("[data-err]");if(e)e.textContent=x};
  function clean(){generation++;captcha="";if(widget!==null){try{window.turnstile?.remove(widget)}catch{}widget=null}}
  async function challenge(action){clean();const gen=generation;try{await turnstile();if(gen!==generation)return;const host=root.querySelector("[data-challenge]");if(!host)return;widget=window.turnstile.render(host,{sitekey:cfg.siteKey,action:"dcc_service_"+action,callback:v=>{if(gen===generation)captcha=v},"expired-callback":()=>{if(gen===generation)captcha=""},"error-callback":()=>{if(gen===generation){captcha="";err("Security verification failed; retry verification.")}}})}catch(e){err(e.message)}}
- function frame(html){root.innerHTML='<section class="panel"><div class="toolbar"><button data-tab="new" type="button">New service request</button><button data-tab="status" type="button">Track / revise request</button></div>'+html+'<p data-err class="error-text" role="alert"></p></section>'}
+ function frame(html){root.innerHTML='<section class="panel">'+html+'<p data-err class="error-text" role="alert"></p></section>'}
  function newForm(){
   clean();current=null;frame('<h2>'+esc(selectedType.label)+'</h2><p>Provide the information you have. DCC completes all mandatory MDL fields before closing the request.</p><form data-public="submit"><div class="formgrid">'+input("name","Requester name","",true)+input("department","Department","",true)+'</div><input type="hidden" name="serviceType" value="'+esc(selectedType.id)+'"><div data-fields>'+formFields(selectedType.id)+'</div><div class="notice"><b>Tracking code</b><p>Keep this private code before submitting; it is needed to check the status or revise the request.</p><code style="overflow-wrap:anywhere">'+esc(token)+'</code></div><div data-challenge></div><button class="primary" type="submit">Submit request</button></form>');challenge("submit")
  }
- function lookupForm(id="",secret=""){clean();current=null;frame('<h2>Track or revise request</h2><form data-public="status">'+input("id","Request reference",id,true)+input("token","Private tracking code",secret,true)+'<div data-challenge></div><button class="primary" type="submit">Check status</button></form>');challenge("status")}
+ function lookupForm(id="",secret=""){clean();current=null;frame('<h2>Track or revise request</h2><form data-public="status">'+input("id","Request reference",id,true)+input("token","Private tracking code",secret,true)+'<div data-challenge></div><button class="primary" type="submit">Check status</button></form>'+backLink);challenge("status")}
  function recordView(r,secret){
-  clean();current={r,secret};frame('<h2>'+esc(label(r.service_type))+'</h2><p><b>Reference:</b> '+esc(r.id)+'</p><p><b>Status:</b> '+esc(r.status)+'</p>'+(r.note?'<div class="notice">'+esc(r.note)+'</div>':"")+(r.status==="Revision Requested"?'<form data-public="revise">'+formFields(r.service_type,r.fields)+'<div data-challenge></div><button class="primary" type="submit">Resubmit revised request</button></form>':'<div class="legendlist">'+defs.find(d=>d.id===r.service_type).fields.map(f=>'<div><span>'+esc(f.label)+'</span><b>'+esc(r.fields?.[f.key]||"—")+'</b></div>').join("")+'</div><button data-tab="status" type="button">Check again</button>'));
+  clean();current={r,secret};frame('<h2>'+esc(label(r.service_type))+'</h2><p><b>Reference:</b> '+esc(r.id)+'</p><p><b>Status:</b> '+esc(r.status)+'</p>'+(r.note?'<div class="notice">'+esc(r.note)+'</div>':"")+(r.status==="Revision Requested"?'<form data-public="revise">'+formFields(r.service_type,r.fields)+'<div data-challenge></div><button class="primary" type="submit">Resubmit revised request</button></form>':'<div class="legendlist">'+defs.find(d=>d.id===r.service_type).fields.map(f=>'<div><span>'+esc(f.label)+'</span><b>'+esc(r.fields?.[f.key]||"—")+'</b></div>').join("")+'</div><button data-tab="status" type="button">Check again</button>')+backLink);
   if(r.status==="Revision Requested")challenge("revise")
  }
- root.addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b&&!busy){if(b.dataset.tab==="new"){key=crypto.randomUUID();token=randomToken();newForm()}else lookupForm(current?.r.id||"",current?.secret||"")}});
+ root.addEventListener("click",e=>{const b=e.target.closest('[data-tab="status"]');if(!b)return;if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();if(busy)return;try{history.replaceState(null,"",trackHref)}catch{}lookupForm(current?.r.id||"",current?.secret||"")});
  root.addEventListener("submit",async e=>{
   const f=e.target,action=f.dataset.public;if(!action)return;e.preventDefault();if(busy)return;err("");if(!captcha){err("Complete security verification first.");return}
   const values=Object.fromEntries(new FormData(f));let payload,secret;
@@ -45,11 +47,11 @@ function mountPublic(root){
   else {payload={id:current.r.id,version:current.r.version,fields:readFields(f)};secret=current.secret}
   busy=true;const button=f.querySelector('[type="submit"]');button.disabled=true;
   try{const response=await api.employee(action,payload,secret,captcha,key);
-   if(action==="submit"){clean();current={r:{id:response.id},secret};frame('<h2>Request submitted</h2><p>Status: Pending Approval</p><p><b>Request reference:</b> <code>'+esc(response.id)+'</code></p><p><b>Private tracking code:</b> <code style="overflow-wrap:anywhere">'+esc(secret)+'</code></p><p>Save both values. They will not be saved on this device.</p><button data-tab="status" type="button">Track request</button>');key=crypto.randomUUID();token=randomToken()}
+   if(action==="submit"){clean();current={r:{id:response.id},secret};frame('<h2>Request submitted</h2><p>Status: Pending Approval</p><p><b>Request reference:</b> <code>'+esc(response.id)+'</code></p><p><b>Private tracking code:</b> <code style="overflow-wrap:anywhere">'+esc(secret)+'</code></p><p>Save both values and the tracking link. They will not be saved on this device.</p><p><a class="req-link" href="'+esc(trackHref)+'" data-tab="status">Track request</a></p>'+backLink);key=crypto.randomUUID();token=randomToken()}
    else recordView(response.request,secret);
   }catch(e){err(e.message||"Request failed.");challenge(action)}finally{busy=false;button.disabled=false}
  });
- newForm();
+ if(params.get("view")==="track")lookupForm();else newForm();
 }
 function mountAdmin(root){
  if(root._serviceMount)return;

@@ -229,6 +229,8 @@ const mock=String.raw`
     assert.equal(await picker.inputValue(),d.id);
     assert.equal(await employee.locator('input[name="serviceType"]').inputValue(),d.id);
     assert.equal(await employee.locator('select[name="serviceType"]').count(),0);
+    assert.equal(await employee.getByRole("button",{name:"New service request",exact:true}).count(),0);
+    assert.equal(await employee.getByRole("button",{name:"Track / revise request",exact:true}).count(),0);
     assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),d.fields.map(f=>"field-"+f.key));
     assert.equal(await employee.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
@@ -247,7 +249,20 @@ const mock=String.raw`
   await employee.locator('[name="field-title"]').fill("Service MOU QA");
   await employee.getByRole("button",{name:"Submit request",exact:true}).click();
   await employee.getByRole("heading",{name:"Request submitted"}).waitFor();
-  await employee.getByRole("button",{name:"Track request",exact:true}).click();
+  const trackingLink=employee.getByRole("link",{name:"Track request",exact:true});
+  const trackingHref=await trackingLink.getAttribute("href");
+  assert.equal(trackingHref,"request-services.html?type=mou&view=track");
+  const trackingPage=await svc.newPage();await trackingPage.goto(base+trackingHref);
+  await trackingPage.getByRole("heading",{name:"Track or revise request",exact:true}).waitFor();
+  assert.equal(await trackingPage.locator('[name="token"]').inputValue(),"");
+  assert.equal(await trackingPage.locator('[name="id"]').inputValue(),"");
+  await trackingPage.getByRole("link",{name:"Back to request form",exact:true}).click();
+  await trackingPage.locator('[data-public="submit"]').waitFor();
+  await trackingPage.close();
+  await trackingLink.click();
+  await employee.waitForURL("**/request-services.html?type=mou&view=track");
+  assert.equal(await employee.locator('[name="id"]').inputValue(),"73000000-0000-0000-0000-000000000001");
+  assert.match(await employee.locator('[name="token"]').inputValue(),/^[a-f0-9]{64}$/);
   await employee.getByRole("button",{name:"Check status",exact:true}).click();
   await employee.getByText("Add destination",{exact:true}).waitFor();
   await employee.locator('[name="field-to"]').fill("Revised QA partner");
