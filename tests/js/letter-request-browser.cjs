@@ -19,6 +19,10 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   const dp=await demo.newPage(),da=await demo.newPage();
   await dp.clock.setFixedTime(new Date("2026-11-29T07:00:00Z"));await da.clock.setFixedTime(new Date("2026-11-29T07:00:00Z"));
   await dp.goto(base+"request.html");await da.goto(base+"request-admin.html");
+  assert.equal(await dp.getByRole("tab",{name:"Return a number",exact:true}).count(),0);
+  assert.equal(await dp.getByRole("tablist",{name:"Request type",exact:true}).count(),0);
+  await dp.locator("#req-submit").waitFor();
+  assert.doesNotMatch(await dp.locator(".req-public-intro").innerText(),/return/i);
   const fill=async(page,subject,name="Mock employee")=>{
    await page.getByLabel("Full name").fill(name);
    await page.getByLabel("Department").fill("Maintenance");
@@ -85,6 +89,8 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
    return route.abort();
   });
   const lp=await live.newPage();await lp.goto(base+"request.html");
+  assert.equal(await lp.getByRole("tab",{name:"Return a number",exact:true}).count(),0);
+  await lp.locator("#req-submit").waitFor();
   await lp.getByRole("button",{name:"Retry security verification"}).waitFor();
   await lp.getByLabel("Subject").fill("Preserved test data");
   assert.equal(await lp.getByRole("button",{name:"Submit request",exact:true}).isDisabled(),true);
@@ -94,6 +100,7 @@ const mime={".html":"text/html",".js":"application/javascript",".css":"text/css"
   await fill(lp,"Live mock","Mock <b>employee</b>");
   assert.ok(await lp.locator(".req-ticket").innerText().then(s=>s.includes(ID)));
   await lp.getByRole("button",{name:"Back to request form"}).click();
+  assert.equal(await lp.locator("[data-req-tab]").count(),0);
   assert.equal(await lp.getByLabel("Full name").inputValue(),"");
   assert.equal(await lp.locator(".req-ticket-requester").count(),0);
   assert.equal(calls[0].action,"submit");assert.match(calls[0].requestKey,/^[0-9a-f-]{36}$/);

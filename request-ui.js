@@ -118,7 +118,6 @@ function mountPublic(root){
  function widgetMarkup(){return live()?'<div id="req-challenge" aria-label="Security verification"></div><button class="req-button" type="button" id="req-challenge-retry" style="display:none" hidden>Retry security verification</button>':""}
  function setFormPending(value){
   pending=value;const b=root.querySelector('form button[type="submit"]');if(b)b.disabled=value||(live()&&!challenge);
-  root.querySelectorAll("[data-req-tab]").forEach(x=>x.disabled=value);
  }
  async function setupChallenge(){
   if(!live()||!root.querySelector("form"))return;
@@ -150,9 +149,9 @@ function mountPublic(root){
  '<p class="req-note">DCC must approve the return before the number is marked obsolete. Issued numbers cannot be released.</p>'+widgetMarkup()+'<div class="req-alert" role="alert" id="req-error"></div><button class="req-button req-primary" type="submit">Submit return request</button></form></section>';
  function render(){
   removeChallenge();
-  root.innerHTML='<h1 class="req-public-title">Letter Number Request</h1><p class="req-public-intro">Request a new letter number or return one that was reserved but never used. No DCC account is required.</p>'+disclaimer()+
-  '<div class="req-tabs" role="tablist" aria-label="Request type"><button type="button" role="tab" data-req-tab="new" aria-selected="'+(tab==="new")+'">New request</button><button type="button" role="tab" data-req-tab="return" aria-selected="'+(tab==="return")+'">Return a number</button></div>'+(tab==="new"?newForm():returnForm());
-  root.querySelectorAll("[data-req-tab]").forEach(b=>b.onclick=()=>{if(!pending){tab=b.dataset.reqTab;render()}});
+  // The ordinary employee page is only a new letter-number request. Keep
+  // explicitly shared DCC return links working for reserved-number management.
+  root.innerHTML='<h1 class="req-public-title">'+(tab==="new"?"Letter Number Request":"Reserved Number Return")+'</h1><p class="req-public-intro">'+(tab==="new"?"Request a new letter number. No DCC account is required.":"Use the individual return link provided by DCC.")+'</p>'+disclaimer()+(tab==="new"?newForm():returnForm()+'<p class="req-public-intro"><a class="req-link" href="request.html">Back to letter number request</a></p>');
   const form=root.querySelector("form");if(form){form.onsubmit=submit;setFormPending(false);void setupChallenge()}
  }
  function confirmation(r,returned,requesterName=""){
