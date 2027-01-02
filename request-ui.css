@@ -127,3 +127,10 @@
 .req-service-switch>[hidden]{display:none!important}
 .req-public-main code{overflow-wrap:anywhere}
 .req-public-main .formgrid>label{min-width:0}
+
+/* One employee-facing request type selector; admin tabs are unchanged. */
+.req-type-picker{background:#fff;border:1px solid var(--req-border);border-radius:12px;padding:12px 14px;margin-bottom:20px}
+.req-type-picker[hidden]{display:none}
+.req-type-picker label{display:block;font-size:12px;font-weight:700;color:var(--req-muted);margin-bottom:6px}
+.req-type-picker select{display:block;width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid #d6deeb;border-radius:9px;background:#f8faff;color:var(--req-ink);font-size:15px;font-weight:650;cursor:pointer}
+.req-type-picker select:focus-visible{outline:2px solid #9cb5fb;outline-offset:2px}

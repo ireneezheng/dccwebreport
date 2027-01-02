@@ -77,7 +77,7 @@ const mock=String.raw`
   assert.equal(await hp.locator('[data-page="requests"]').isVisible(),false);
   await hp.locator('[data-page="documents"]').click();assert.equal(await hp.getByRole("button",{name:"Import MDL",exact:true}).count(),0);
   await hp.getByRole("button",{name:"Data & Backup",exact:true}).click();assert.equal(await hp.getByRole("button",{name:"Import Excel / CSV",exact:true}).count(),0);
-  for(const page of ["request.html","request-zoom.html","request-services.html","request-admin.html","request-zoom-admin.html"]){await hp.goto(base+page);await hp.getByRole("heading",{name:"Requests not available",exact:true}).waitFor();assert.equal(await hp.locator("form").count(),0)}
+  for(const page of ["request.html","request-zoom.html","request-services.html","request-admin.html","request-zoom-admin.html"]){await hp.goto(base+page);await hp.getByRole("heading",{name:"Requests not available",exact:true}).waitFor();assert.equal(await hp.locator("form").count(),0);assert.equal(await hp.locator("#request-type").isVisible(),false)}
   await held.close();console.log("PASS: production release hold keeps request forms, request queues and MDL import inactive; existing workspace remains usable");
   const p=await ctx.newPage(),errors=[];p.on("pageerror",e=>errors.push(e.message));
   await p.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));
@@ -195,7 +195,7 @@ const mock=String.raw`
     const row={id:"73000000-0000-0000-0000-000000000001",service_type:"mou",requester_name:"QA Employee",department:"DCC",status:"Pending Approval",version:1,fields:{title:"Service MOU QA",registered:"2026-12-29",to:"QA Partner"},history:[]};
     window.DCCServiceRequestAPI={
       mode:()=>"live",config:()=>({siteKey:"test"}),
-      employee:async(action,p,token)=>{if(action==="submit")return {id:row.id};if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}},
+      employee:async(action,p,token)=>{if(action==="submit"){if(p.serviceType!=="mou"||p.fields.title!=="Service MOU QA")throw Error("Incorrect category or fields");return {id:row.id}};if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}},
       queue:async()=>[structuredClone(row)],
       action:async(client,id,v,action,note,fields)=>{
         if(v!==row.version)throw Error("Stale QA request");
@@ -215,9 +215,30 @@ const mock=String.raw`
    if(u.pathname==="/service-request-api.js")return r.fulfill({contentType:"application/javascript",body:serviceApiMock});
    return r.continue();
   });
-  const employee=await svc.newPage();await employee.goto(base+"request-services.html");
-  assert.equal(await employee.locator('select[name="serviceType"] option').count(),8);
-  await employee.locator('select[name="serviceType"]').selectOption("mou");
+  const employee=await svc.newPage();await employee.goto(base+"request.html");
+  const picker=employee.getByRole("combobox",{name:"Request Type",exact:true});
+  const publicTypes=["letter","zoom","trans-out","trans-in","contract","ncr","memo","mom","moc","mou"];
+  assert.deepEqual(await picker.locator("option").evaluateAll(options=>options.map(o=>o.value)),publicTypes);
+  assert.equal(await picker.inputValue(),"letter");
+  await picker.selectOption("zoom");await employee.waitForURL("**/request-zoom.html");
+  assert.equal(await picker.inputValue(),"zoom");await employee.locator("#zoom-form").waitFor();
+  const serviceDefs=require("../../../services.js").defs.slice(0,8);
+  for(const d of serviceDefs){
+    await picker.selectOption(d.id);await employee.waitForURL("**/request-services.html?type="+d.id);
+    await employee.getByRole("heading",{name:d.label,exact:true}).waitFor();
+    assert.equal(await picker.inputValue(),d.id);
+    assert.equal(await employee.locator('input[name="serviceType"]').inputValue(),d.id);
+    assert.equal(await employee.locator('select[name="serviceType"]').count(),0);
+    assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),d.fields.map(f=>"field-"+f.key));
+    assert.equal(await employee.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }
+  await employee.goto(base+"request-services.html?type=letter-out");
+  await employee.getByRole("heading",{name:serviceDefs[0].label,exact:true}).waitFor();
+  assert.equal(await picker.inputValue(),"trans-out");
+  await picker.selectOption("letter");await employee.waitForURL("**/request.html");
+  assert.equal(await picker.inputValue(),"letter");
+  await picker.selectOption("mou");await employee.waitForURL("**/request-services.html?type=mou");
+  console.log("PASS: accessible employee dropdown, all 10 request types, category-specific fields, mobile layout, internal category fallback");
   await employee.locator('[name="name"]').fill("QA");await employee.locator('[name="department"]').fill("DCC");
   await employee.locator('[name="field-title"]').fill("Service MOU QA");
   await employee.getByRole("button",{name:"Submit request",exact:true}).click();

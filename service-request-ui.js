@@ -8,7 +8,6 @@ const date=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Jakarta"});
 const input=(name,title,val="",required=false,type="text")=>'<label>'+esc(title)+(required?' *':'')+'<input name="'+esc(name)+'" type="'+type+'" value="'+esc(val)+'" '+(required?'required ':'')+(type==="text"?'maxlength="1000"':'')+'></label>';
 function formFields(id,values={},complete=false){const d=defs.find(x=>x.id===id);if(!d)return "";return '<div class="formgrid">'+d.fields.map(f=>input("field-"+f.key,f.label,values[f.key]??(f.key==="registered"?date():""),complete?f.required:["title","registered"].includes(f.key),f.type==="date"?"date":"text")).join("")+'</div>'+(d.format?'<p class="notice">Numbering: '+esc(d.format)+(d.example?' · Example: '+esc(d.example):'')+'</p>':"")}
 const readFields=form=>Object.fromEntries([...new FormData(form)].filter(([k])=>k.startsWith("field-")).map(([k,v])=>[k.slice(6),String(v).trim()]));
-const opts=()=>defs.map(d=>'<option value="'+d.id+'">'+esc(d.label)+'</option>').join("");
 const disabled=container=>{container.innerHTML='<section class="panel"><h2>Requests not available</h2><p>DCC service requests are not enabled yet.</p></section>'};
 let loader;
 function turnstile(){
@@ -19,6 +18,8 @@ function turnstile(){
 function mountPublic(root){
  if(api.mode()!=="live"){disabled(root);return}
  let cfg;try{cfg=api.config()}catch(e){disabled(root);return}
+ const requestedType=new URLSearchParams(window.location.search).get("type");
+ const selectedType=defs.find(d=>d.id===requestedType)||defs[0];
  let widget=null,captcha="",generation=0,current=null,busy=false,key=crypto.randomUUID(),token;
  function randomToken(){return [...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,"0")).join("")}
  token=randomToken();
@@ -27,7 +28,7 @@ function mountPublic(root){
  async function challenge(action){clean();const gen=generation;try{await turnstile();if(gen!==generation)return;const host=root.querySelector("[data-challenge]");if(!host)return;widget=window.turnstile.render(host,{sitekey:cfg.siteKey,action:"dcc_service_"+action,callback:v=>{if(gen===generation)captcha=v},"expired-callback":()=>{if(gen===generation)captcha=""},"error-callback":()=>{if(gen===generation){captcha="";err("Security verification failed; retry verification.")}}})}catch(e){err(e.message)}}
  function frame(html){root.innerHTML='<section class="panel"><div class="toolbar"><button data-tab="new" type="button">New service request</button><button data-tab="status" type="button">Track / revise request</button></div>'+html+'<p data-err class="error-text" role="alert"></p></section>'}
  function newForm(){
-  clean();current=null;frame('<h2>Request a DCC service</h2><p>Provide the information you have. DCC completes all mandatory MDL fields before closing the request.</p><form data-public="submit"><div class="formgrid">'+input("name","Requester name","",true)+input("department","Department","",true)+'</div><label>Service category<select name="serviceType">'+opts()+'</select></label><div data-fields>'+formFields(defs[0].id)+'</div><div class="notice"><b>Tracking code</b><p>Keep this private code before submitting; it is needed to check the status or revise the request.</p><code style="overflow-wrap:anywhere">'+esc(token)+'</code></div><div data-challenge></div><button class="primary" type="submit">Submit request</button></form>');challenge("submit")
+  clean();current=null;frame('<h2>'+esc(selectedType.label)+'</h2><p>Provide the information you have. DCC completes all mandatory MDL fields before closing the request.</p><form data-public="submit"><div class="formgrid">'+input("name","Requester name","",true)+input("department","Department","",true)+'</div><input type="hidden" name="serviceType" value="'+esc(selectedType.id)+'"><div data-fields>'+formFields(selectedType.id)+'</div><div class="notice"><b>Tracking code</b><p>Keep this private code before submitting; it is needed to check the status or revise the request.</p><code style="overflow-wrap:anywhere">'+esc(token)+'</code></div><div data-challenge></div><button class="primary" type="submit">Submit request</button></form>');challenge("submit")
  }
  function lookupForm(id="",secret=""){clean();current=null;frame('<h2>Track or revise request</h2><form data-public="status">'+input("id","Request reference",id,true)+input("token","Private tracking code",secret,true)+'<div data-challenge></div><button class="primary" type="submit">Check status</button></form>');challenge("status")}
  function recordView(r,secret){
@@ -35,7 +36,6 @@ function mountPublic(root){
   if(r.status==="Revision Requested")challenge("revise")
  }
  root.addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b&&!busy){if(b.dataset.tab==="new"){key=crypto.randomUUID();token=randomToken();newForm()}else lookupForm(current?.r.id||"",current?.secret||"")}});
- root.addEventListener("change",e=>{if(e.target.name==="serviceType"){root.querySelector("[data-fields]").innerHTML=formFields(e.target.value)}});
  root.addEventListener("submit",async e=>{
   const f=e.target,action=f.dataset.public;if(!action)return;e.preventDefault();if(busy)return;err("");if(!captcha){err("Complete security verification first.");return}
   const values=Object.fromEntries(new FormData(f));let payload,secret;

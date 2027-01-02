@@ -16,12 +16,12 @@
     <span class="req-site-label">PLTU KALTENG-1</span>
   </div>
 </header>
-<main class="req-public-main"><nav class="req-service-switch" aria-label="Request service"><a href="request.html" aria-current="page">Letter numbers</a><a href="request-zoom.html">Zoom meetings <span class="req-preview-label">Preview</span></a><a href="request-services.html" data-service-request-link hidden>DCC services</a></nav><div id="request-public"></div></main>
+<main class="req-public-main"><div class="req-type-picker" data-request-type-picker="letter" hidden><label for="request-type">Request Type</label><select id="request-type"></select></div><div id="request-public"></div></main>
 <footer class="req-public-footer">PT SKS Listrik Kalimantan · Document Control</footer>
 <script src="config.js"></script>
 <script src="request-config.js"></script>
-<script>if(window.DCC_REQUESTS_CONFIG?.releasePending!==true&&window.DCC_REQUESTS_CONFIG?.serviceMode==="live") document.querySelectorAll("[data-service-request-link]").forEach(e=>e.hidden=false);</script>
-<script>if(window.DCC_REQUESTS_CONFIG?.zoomMode==="live") document.querySelectorAll(".req-service-switch .req-preview-label").forEach(e=>e.remove());</script>
+<script src="services.js"></script>
+<script src="request-type-selector.js"></script>
 <script src="request-api.js"></script>
 <script src="request-ui.js"></script>
 <script>window.DCCRequests.mountPublic(document.getElementById("request-public"));</script>
