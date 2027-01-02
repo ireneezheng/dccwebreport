@@ -193,17 +193,25 @@ const mock=String.raw`
   const serviceApiMock=String.raw`
   (()=>{
     const row={id:"73000000-0000-0000-0000-000000000001",service_type:"mou",requester_name:"QA Employee",department:"DCC",status:"Pending Approval",version:1,fields:{title:"Service MOU QA",registered:"2026-12-29",to:"QA Partner"},history:[]};
+    const fsAdmin={id:"73000000-0000-0000-0000-000000000013",service_type:"fs",requester_name:"QA Preparer",department:"",status:"Pending Approval",version:1,fields:{registered:"2027-01-02",title:"FS QA",owner:"QA Preparer"},history:[]};
     const ncrAdmin={id:"73000000-0000-0000-0000-000000000009",service_type:"ncr",requester_name:"QA Preparer",department:"",status:"Pending Approval",version:1,fields:{registered:"2027-01-02",title:"NCR QA Admin",owner:"QA Preparer"},history:[]};
     window.DCCServiceRequestAPI={
       mode:()=>"live",config:()=>({siteKey:"test"}),
       employee:async(action,p,token)=>{
         const ncr={id:"73000000-0000-0000-0000-000000000009",service_type:"ncr",fields:{registered:"2027-01-02",title:"NCR QA",owner:"QA Preparer",docNo:"Legacy internal number"}};
         if(action==="submit"){
+          if(p.serviceType==="fs"){
+            if(Object.keys(p.fields).sort().join(",")!=="owner,registered,title"||p.fields.title!=="FS QA"||p.fields.owner!=="QA Preparer"||"name" in p||"department" in p)throw Error("Incorrect FS employee fields");return {id:fsAdmin.id};
+          }
           if(p.serviceType==="ncr"){
             if(Object.keys(p.fields).sort().join(",")!=="owner,registered,title"||p.fields.owner!=="QA Preparer"||p.fields.title!=="NCR QA"||p.fields.registered!=="2027-01-02"||"name" in p||"department" in p)throw Error("Incorrect NCR employee fields");
             return {id:ncr.id};
           }
           if(p.serviceType!=="mou"||p.fields.title!=="Service MOU QA")throw Error("Incorrect category or fields");return {id:row.id};
+        }
+        if(p.id===fsAdmin.id){
+          if(action==="status")return {request:{...fsAdmin,status:"In Progress",document_number:"SLK-KTG1-FS-2027-001",version:2}};
+          throw Error("Unexpected FS action");
         }
         if(p.id===ncr.id){
           if(action==="status"&&token==="f".repeat(64))return {request:{...ncr,status:"In Progress",document_number:"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001",fields:{...ncr.fields,docNo:"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001"},version:2}};
@@ -213,19 +221,20 @@ const mock=String.raw`
         }
         if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}
       },
-      queue:async()=>[structuredClone(row),structuredClone(ncrAdmin)],
+      queue:async()=>[structuredClone(row),structuredClone(ncrAdmin),structuredClone(fsAdmin)],
       action:async(client,id,v,action,note,fields)=>{
-        const target=id===ncrAdmin.id?ncrAdmin:row;
+        const target=id===ncrAdmin.id?ncrAdmin:id===fsAdmin.id?fsAdmin:row;
         if(v!==target.version)throw Error("Stale QA request");
         if(action==="accept"){
           target.status="In Progress";
+          if(target===fsAdmin){if(fields!==null)throw Error("FS should not need codes");target.document_number="SLK-KTG1-FS-2027-001";target.fields.docNo=target.document_number;}
           if(target===ncrAdmin){
             if(fields?.departmentCode!=="MNT"||fields?.vendorCode!=="DFE")throw Error("NCR codes missing");
             target.document_number="SLK-KTG1-ST-NCR-MNT-DFE-012027-0001";target.fields.docNo=target.document_number;
           }
         }
         if(action==="complete"){
-          if(target===ncrAdmin&&fields.docNo!==target.document_number)throw Error("NCR assigned number missing");
+          if([ncrAdmin,fsAdmin].includes(target)&&fields.docNo!==target.document_number)throw Error("NCR assigned number missing");
           target.status="Completed";target.mdl_record_id="service-request-"+target.id;target.fields=fields;
           await window.DCCCloud.save("doc",{id:target.mdl_record_id,...fields,serviceType:target.service_type,serviceRequestId:target.id,status:"Approved"},null)
         }
@@ -245,7 +254,7 @@ const mock=String.raw`
   });
   const employee=await svc.newPage();await employee.goto(base+"request.html");
   const picker=employee.getByRole("combobox",{name:"Request Type",exact:true});
-  const publicTypes=["letter","zoom","ncr","memo","mom","moc","mou"];
+  const publicTypes=["letter","zoom","ncr","memo","mom","moc","mou","fs"];
   assert.deepEqual(await picker.locator("option").evaluateAll(options=>options.map(o=>o.value)),publicTypes);
   assert.equal(await picker.inputValue(),"letter");
   await picker.selectOption("zoom");await employee.waitForURL("**/request-zoom.html");
@@ -259,7 +268,7 @@ const mock=String.raw`
     assert.equal(await employee.locator('select[name="serviceType"]').count(),0);
     assert.equal(await employee.getByRole("button",{name:"New service request",exact:true}).count(),0);
     assert.equal(await employee.getByRole("button",{name:"Track / revise request",exact:true}).count(),0);
-    assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),(d.id==="ncr"?["field-registered","field-title","field-owner"]:d.fields.map(f=>"field-"+f.key)));
+    assert.deepEqual(await employee.locator('input[name^="field-"]').evaluateAll(fields=>fields.map(f=>f.name)),(["ncr","fs"].includes(d.id)?["field-registered","field-title","field-owner"]:d.fields.map(f=>"field-"+f.key)));
     assert.equal(await employee.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   for(const excluded of ["trans-out","trans-in","contract","letter-out"]){
@@ -292,7 +301,7 @@ const mock=String.raw`
   await picker.selectOption("letter");await employee.waitForURL("**/request.html");
   assert.equal(await picker.inputValue(),"letter");
   await picker.selectOption("mou");await employee.waitForURL("**/request-services.html?type=mou");
-  console.log("PASS: accessible employee dropdown, all 7 request types, category-specific fields, mobile layout, internal category fallback");
+  console.log("PASS: accessible employee dropdown, all 8 request types, category-specific fields, mobile layout, internal category fallback");
   await employee.locator('[name="name"]').fill("QA");await employee.locator('[name="department"]').fill("DCC");
   await employee.locator('[name="field-title"]').fill("Service MOU QA");
   await employee.getByRole("button",{name:"Submit request",exact:true}).click();
@@ -316,6 +325,13 @@ const mock=String.raw`
   await employee.locator('[name="field-to"]').fill("Revised QA partner");
   await employee.getByRole("button",{name:"Resubmit revised request"}).click();
   await employee.getByText("Pending Approval",{exact:false}).waitFor();
+  await picker.selectOption("fs");await employee.waitForURL("**/request-services.html?type=fs");
+  assert.deepEqual(await employee.locator('[data-public="submit"] input[required]').evaluateAll(inputs=>inputs.map(f=>f.name)),["field-registered","field-title","field-owner"]);
+  await employee.locator('[name="field-registered"]').fill("2027-01-02");
+  await employee.locator('[name="field-title"]').fill("FS QA");
+  await employee.locator('[name="field-owner"]').fill("QA Preparer");
+  await employee.getByRole("button",{name:"Submit request",exact:true}).click();
+  await employee.getByRole("heading",{name:"Request submitted"}).waitFor();
   await employee.close();
   const admin=await svc.newPage();await admin.clock.setFixedTime(new Date("2026-12-29T07:00:00Z"));await admin.goto(base+"index.html");
   await admin.getByRole("button",{name:"Continue with Google"}).click();
@@ -350,6 +366,24 @@ const mock=String.raw`
   await admin.getByText("MDL registered:",{exact:false}).waitFor();
   assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceType==="ncr"&&d.docNo==="SLK-KTG1-ST-NCR-MNT-DFE-012027-0001")),true);
   console.log("PASS: NCR approval assigns readonly number, employee tracking displays it, admin completes to MDL");
+  await admin.getByRole("row").filter({hasText:"FS QA"}).getByRole("button",{name:"Review",exact:true}).click();
+  assert.equal(await admin.locator('[name="departmentCode"],[name="vendorCode"]').count(),0);
+  await admin.getByRole("button",{name:"Accept & assign number",exact:true}).click();
+  await admin.locator("[data-fs-number]").filter({hasText:"SLK-KTG1-FS-2027-001"}).waitFor();
+  assert.equal(await admin.locator('[name="field-docNo"]').evaluate(el=>el.readOnly),true);
+  assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceType==="fs")),false);
+  const fsTracking=await svc.newPage();
+  await fsTracking.goto(base+"request-services.html?type=fs&view=track");
+  await fsTracking.locator('[name="id"]').fill("73000000-0000-0000-0000-000000000013");
+  await fsTracking.locator('[name="token"]').fill("f".repeat(64));
+  await fsTracking.getByRole("button",{name:"Check status",exact:true}).click();
+  await fsTracking.locator("[data-fs-number]").filter({hasText:"SLK-KTG1-FS-2027-001"}).waitFor();
+  await fsTracking.close();
+  await admin.locator('[name="field-rackNo"]').fill("FS-R1");
+  await admin.getByRole("button",{name:"Complete & register MDL"}).click();
+  await admin.getByText("MDL registered:",{exact:false}).waitFor();
+  assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceType==="fs"&&d.docNo==="SLK-KTG1-FS-2027-001"&&d.rackNo==="FS-R1")),true);
+  console.log("PASS: FS approval assigns number without codes, employee tracking displays it, completion registers MDL");
   await admin.locator('[data-page="services"]').click();
   await admin.locator("#service-filter").selectOption("mou");
   await admin.getByText("QA-SERVICE-MOU",{exact:true}).waitFor();

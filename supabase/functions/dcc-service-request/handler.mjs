@@ -1,7 +1,7 @@
 // Public gateway: only verified, rate-limited, token-bound employee RPCs.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, token=/^[a-f0-9]{64}$/;
 // Only new public submissions use this allowlist; existing requests remain trackable.
-const types=new Set(["ncr","memo","mom","moc","mou"]);
+const types=new Set(["ncr","memo","mom","moc","mou","fs"]);
 class HttpError extends Error{constructor(status,message){super(message);this.status=status}}
 const bad=()=>new HttpError(400,"Invalid request information or tracking code.");
 function str(v,max){if(typeof v!=="string"||!v.trim()||v.trim().length>max)throw bad();return v.trim()}
@@ -12,7 +12,7 @@ export function validate(body){
  if(body.action==="submit"){
   if(!uuid.test(body.key||"")||!types.has(p.serviceType))throw bad();
   const data=fields(p.fields);let name,department;
-  if(p.serviceType==="ncr"){
+  if(["ncr","fs"].includes(p.serviceType)){
    if(Object.keys(data).length!==3||!["registered","title","owner"].every(k=>Object.hasOwn(data,k)))throw bad();
    name=str(data.owner,100);str(data.registered,10);str(data.title,1000);department="";
   }else{name=str(p.name,100);department=str(p.department,80)}

@@ -9,10 +9,10 @@ test("all Word register fields and mandatory counts are faithfully represented",
  assert.ok(mdl.byId("trans-in").fields.some(f=>f.key==="returnDate"));
 });
 test("numbering format and period are validated; manual numbering remains permitted",()=>{
- for(const id of ["trans-out","ncr","memo","mom","moc"]){
+ for(const id of ["trans-out","ncr","memo","mom","moc","fs"]){
   const s=mdl.byId(id),raw=Object.fromEntries(s.fields.map(f=>[f.key,"sample"]));
-  raw.docNo=s.example;raw.registered=({ "trans-out":"2024-01-01",ncr:"2026-12-01",memo:"2023-01-01",mom:"2023-01-01",moc:"2024-06-01"})[id];
-  assert.equal(mdl.validate(id,raw),"",id);assert.ok(mdl.validate(id,{...raw,registered:"2027-02-01"}));assert.ok(mdl.validate(id,{...raw,docNo:"invalid"}));assert.equal(mdl.validate(id,{...raw,docNo:"legacy"},{checkNumber:false}),"");
+  raw.docNo=s.example;raw.registered=({ "trans-out":"2024-01-01",ncr:"2026-12-01",memo:"2023-01-01",mom:"2023-01-01",moc:"2024-06-01",fs:"2027-01-01"})[id];
+  assert.equal(mdl.validate(id,raw),"",id);assert.ok(mdl.validate(id,{...raw,registered:"2028-02-01"}));assert.ok(mdl.validate(id,{...raw,docNo:"invalid"}));assert.equal(mdl.validate(id,{...raw,docNo:"legacy"},{checkNumber:false}),"");
  }
  assert.equal(mdl.validate("mou",{docNo:"Assigned",to:"PLN",registered:"2027-01-01",title:"MOU",owner:"DCC"}),"");
  assert.match(mdl.validate("contract",{company:"ACME",docNo:"C-1",registered:"2027-01-01",title:"Contract",endDate:"2026-12-31"}),/cannot precede/);
@@ -33,4 +33,12 @@ test("MDL export has reference sheet headings and no prior year or template reco
  const XLSX={utils:{book_new:()=>({sheets:{}}),aoa_to_sheet:rows=>({rows}),book_append_sheet:(w,sheet,name)=>w.sheets[name]=sheet,encode_col:n=>String.fromCharCode(65+n)},writeFile:(w,n)=>{assert.equal(n,"MDL-2027-01-01-2027-01-31.xlsx")}};
  const w=mdl.exportMDL(docs,range,XLSX),out=w.sheets["TRANSMITTAL OUTGOING"].rows,inc=w.sheets["TRANSMITTAL INCOMING"].rows;
  assert.equal(out[7][2],"To");assert.equal(inc[7][2],"From");assert.equal(out[8][1],"OUT");assert.equal(inc[8][1],"IN");assert.equal(out[8][3].z,"dd-mm-yyyy");assert.equal(w.sheets.MOC.rows.length,8);assert.equal(w.sheets["LETTER OUT"].rows[8][1],"LTR");assert.equal(w.sheets["OTHER DOCUMENTS"].rows[8][1],"OTHER");assert.equal(w.sheets["Monitoring Status (2)"].rows.at(-1).at(-1),5);
+});
+test("completed FS is counted and exported in its own MDL sheet with generated row No.",()=>{
+ const docs=[{serviceType:"fs",docNo:"SLK-KTG1-FS-2027-001",registered:"2027-01-02",title:"Study",owner:"QA",rackNo:"R1"}];
+ assert.equal(mdl.monitor(docs,range,mdl.days(range)).counts.FS,1);
+ const XLSX={utils:{book_new:()=>({sheets:{}}),aoa_to_sheet:rows=>({rows}),book_append_sheet:(w,sheet,name)=>w.sheets[name]=sheet,encode_col:n=>String.fromCharCode(65+n)}};
+ const rows=mdl.exportBook(docs,range,XLSX).sheets.FS.rows;
+ assert.deepEqual(rows[7],["No.","Document No.","Date","Document Subject","Prepared By","Hard Copy","Rack No.","Remarks"]);
+ assert.equal(rows[8][0],1);assert.equal(rows[8][1],docs[0].docNo);assert.equal(rows[8][4],"QA");assert.equal(rows[8][6],"R1");
 });

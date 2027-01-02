@@ -23,7 +23,7 @@ const defs=[
  def("letter-in","Letter In","LETTER IN",[no("Letter No."),f("from","From",true),date(),subject("Letter Subject"),f("sentBy","Sent by"),f("receivedBy","Received/To"),hard,f("replyFromSLK","Reply Letter from SLK"),f("replyDate","Date",false,"date"),f("mdlStatus","Status"),f("slkReplyLetter","SLK Reply Letter"),f("slkReplyDate","Date",false,"date"),f("slkReplyStatus","Status"),remark]),
  def("moa","MOA","MOA",letter.slice(0,-1)),
  def("warranty","Warranty","WARRANTY",basic),
- def("fs","Feasibility Study (FS)","FS",basic),
+ def("fs","Feasibility Study (FS)","FS",basic,"SLK-KTG1-FS-YYYY-NNN","SLK-KTG1-FS-2027-001",/^SLK-KTG1-FS-\d{4}-\d{3}$/),
  def("inspection","Inspection Report (RFI)","INSPECTION REPORT",inspect),
  def("icr","ICR","ICR",basic),
  def("plan","Plan","PLAN",basic),
@@ -36,7 +36,7 @@ const defs=[
  def("das","DAS","DAS",inspect.map(x=>x.key==="docNo"?no("Document DAS No."):x))
 ];
 // Public request eligibility is separate from the internal MDL registry.
-const publicRequestIds=new Set(["ncr","memo","mom","moc","mou"]);
+const publicRequestIds=new Set(["ncr","memo","mom","moc","mou","fs"]);
 const publicRequestDefs=defs.filter(d=>publicRequestIds.has(d.id));
 const byId=id=>defs.find(d=>d.id===id);
 function serviceOf(d){
@@ -62,7 +62,7 @@ function validate(id,raw,{checkNumber=true}={}){
   const parts=raw.docNo.split("-");
   if(id==="ncr"&&parts.at(-2)!==String(month).padStart(2,"0")+year)return "Number month and year must match Date.";
   if(id==="moc"&&(parts.at(-3)!==year||parts.at(-2)!==roman))return "Number year and Roman month must match Date.";
-  if(["trans-out","memo","mom"].includes(id)&&parts.at(-2)!==year)return "Number year must match Date.";
+  if(["trans-out","memo","mom","fs"].includes(id)&&parts.at(-2)!==year)return "Number year must match Date.";
  }
  return "";
 }

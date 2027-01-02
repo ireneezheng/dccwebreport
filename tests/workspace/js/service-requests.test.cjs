@@ -1,16 +1,16 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),mdl=require("../../../services.js");
 const id="73000000-0000-0000-0000-000000000001",token="a".repeat(64),origin="https://example.test";
 const body={action:"submit",key:id,token,challenge:"verified",payload:{serviceType:"mou",name:"QA",department:"DCC",fields:{title:"MOU",registered:"2027-01-01"}}};
-test("SQL validation manifest matches exactly the eight Word service definitions",()=>{
- const sql=fs.readFileSync("supabase/service-requests.sql","utf8"),data=JSON.parse(sql.split("$manifest$")[1]);assert.equal(Object.keys(data).length,8);
- for(const d of mdl.defs.slice(0,8)){assert.deepEqual(data[d.id].required,d.fields.filter(x=>x.required).map(x=>x.key));assert.deepEqual(data[d.id].keys,d.fields.map(x=>x.key));assert.deepEqual(data[d.id].dates,d.fields.filter(x=>x.type==="date").map(x=>x.key));assert.equal(data[d.id].pattern,d.pattern instanceof RegExp?d.pattern.source:null)}
+test("SQL validation manifest matches the eight Word service definitions and FS workbook definition",()=>{
+ const sql=fs.readFileSync("supabase/service-requests.sql","utf8"),data=JSON.parse(sql.split("$manifest$")[1]);assert.equal(Object.keys(data).length,9);
+ for(const d of [...mdl.defs.slice(0,8),mdl.byId("fs")]){assert.deepEqual(data[d.id].required,d.fields.filter(x=>x.required).map(x=>x.key));assert.deepEqual(data[d.id].keys,d.fields.map(x=>x.key));assert.deepEqual(data[d.id].dates,d.fields.filter(x=>x.type==="date").map(x=>x.key));assert.equal(data[d.id].pattern,d.pattern instanceof RegExp?d.pattern.source:null)}
 });
 test("new public submission whitelist agrees with MDL registry without removing legacy records",async()=>{
  const {validate}=await import("../../../supabase/functions/dcc-service-request/handler.mjs");
  const allowed=mdl.publicRequestDefs.map(d=>d.id);
- assert.deepEqual(allowed,["ncr","memo","mom","moc","mou"]);
+ assert.deepEqual(allowed,["ncr","memo","mom","moc","mou","fs"]);
  for(const d of mdl.defs){
-  const req={...body,payload:{...body.payload,serviceType:d.id,fields:d.id==="ncr"?{registered:"2027-01-01",title:"NCR QA",owner:"QA"}:body.payload.fields}};
+  const req={...body,payload:{...body.payload,serviceType:d.id,fields:["ncr","fs"].includes(d.id)?{registered:"2027-01-01",title:"NCR QA",owner:"QA"}:body.payload.fields}};
   if(allowed.includes(d.id))assert.equal(validate(req).params.p_type,d.id);
   else assert.throws(()=>validate(req),/Invalid request information/);
  }
@@ -18,11 +18,11 @@ test("new public submission whitelist agrees with MDL registry without removing 
  assert.equal(validate({...body,action:"status",payload:{id}}).params.p_id,id);
  assert.equal(validate({...body,action:"revise",payload:{id,version:2,fields:{title:"Legacy request"}}}).params.p_version,2);
 });
-test("NCR public submission accepts exactly Date, Document Subject and Prepared By without separate employee metadata",async()=>{
+for(const type of ["ncr","fs"]) test(type+" public submission accepts exactly Date, Document Subject and Prepared By without separate employee metadata",async()=>{
  const {validate}=await import("../../../supabase/functions/dcc-service-request/handler.mjs");
  const fields={registered:"2027-01-01",title:"NCR QA",owner:"QA Preparer"};
- const request={...body,payload:{serviceType:"ncr",fields}};
- const result=validate(request);assert.deepEqual(result.params,{p_key:id,p_token:token,p_type:"ncr",p_name:"QA Preparer",p_department:"",p_fields:fields});
+ const request={...body,payload:{serviceType:type,fields}};
+ const result=validate(request);assert.deepEqual(result.params,{p_key:id,p_token:token,p_type:type,p_name:"QA Preparer",p_department:"",p_fields:fields});
  for(const key of Object.keys(fields)){
   const copy={...fields};delete copy[key];
   assert.throws(()=>validate({...request,payload:{...request.payload,fields:copy}}),/Invalid request information/);

@@ -13,6 +13,7 @@ do $$ begin
 end $$;
 do $$ begin
  if has_function_privilege('anon','public.dcc_service_submit(uuid,text,text,text,text,jsonb)','execute') or has_function_privilege('authenticated','public.dcc_service_employee(uuid,text,text,jsonb,integer)','execute') or has_table_privilege('anon','public.dcc_service_requests','select') then raise exception 'Public ACL bypass'; end if;
+ if has_function_privilege('authenticated','public.dcc_fs_allocate(uuid,date)','execute') or has_table_privilege('authenticated','public.dcc_fs_number_allocations','insert') then raise exception 'FS allocation ACL bypass'; end if;
  if has_function_privilege('authenticated','public.dcc_ncr_allocate(uuid,date,jsonb)','execute') or has_table_privilege('authenticated','public.dcc_ncr_number_allocations','insert') then raise exception 'NCR allocation ACL bypass'; end if;
  if has_function_privilege('anon','public.dcc_service_public_rate_check(text,integer,integer)','execute')
   or has_function_privilege('authenticated','public.dcc_service_public_rate_check(text,integer,integer)','execute')
@@ -123,10 +124,62 @@ do $$ declare r uuid:=current_setting('dcc.qa.req')::uuid; begin
  if exists(select 1 from public.dcc_service_admin_queue() q where q ? 'token_hash' or q ? 'request_key') then raise exception 'Tracking credentials leaked'; end if;
  begin delete from public.dcc_records where id='service-request-'||r::text; raise exception 'Unexpected delete success'; exception when raise_exception then if sqlerrm='Unexpected delete success' then raise; end if; end;
 end $$;
+-- FS has a separate 3-digit year series, no department/vendor code requirement.
+reset role;
+set local role service_role;
+select public.dcc_service_submit(gen_random_uuid(),repeat('f',64),'fs',null,null,'{"registered":"2027-01-02","title":"QA FS","owner":"QA Preparer"}') as fs_req \gset
+select public.dcc_service_submit(gen_random_uuid(),repeat('f',64),'fs',null,null,'{"registered":"2027-06-01","title":"QA FS second","owner":"QA Preparer"}') as fs_second \gset
+select public.dcc_service_submit(gen_random_uuid(),repeat('f',64),'fs',null,null,'{"registered":"2028-01-01","title":"QA FS next year","owner":"QA Preparer"}') as fs_next \gset
+select public.dcc_service_submit(gen_random_uuid(),repeat('f',64),'fs',null,null,'{"registered":"2027-07-01","title":"QA FS later","owner":"QA Preparer"}') as fs_later \gset
+select set_config('dcc.qa.fs_later',:'fs_later',true);
+select set_config('dcc.qa.fs_req',:'fs_req',true);
+select set_config('dcc.qa.fs_second',:'fs_second',true);
+select set_config('dcc.qa.fs_next',:'fs_next',true);
+do $$ begin
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('f',64),'fs',null,null,'{"registered":"2027-01-02","title":"QA FS"}'); raise exception 'FS missing Prepared By accepted'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_submit(gen_random_uuid(),repeat('f',64),'fs',null,null,'{"registered":"2027-01-02","title":"QA FS","owner":"QA","docNo":"SLK-KTG1-FS-2027-001"}'); raise exception 'FS employee provided official number'; exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000001',true);
+insert into public.dcc_records(id,kind,payload,created_by,updated_by) values('qa-fs-existing','doc','{"docNo":"SLK-KTG1-FS-2027-005","serviceType":"fs","registered":"2027-01-01","title":"Existing FS"}','73000000-0000-0000-0000-000000000001','73000000-0000-0000-0000-000000000001');
+do $$ declare r uuid:=current_setting('dcc.qa.fs_req')::uuid; begin
+ if (public.dcc_service_admin_action(r,1,'accept')->>'document_number') is distinct from 'SLK-KTG1-FS-2027-006' then raise exception 'FS historical seed incorrect'; end if;
+ if exists(select 1 from public.dcc_records where id='service-request-'||r::text) then raise exception 'FS entered MDL before completion'; end if;
+ begin
+  insert into public.dcc_records(id,kind,payload,created_by,updated_by) values('qa-fs-collision','doc','{"docNo":"SLK-KTG1-FS-2027-006"}','73000000-0000-0000-0000-000000000001','73000000-0000-0000-0000-000000000001');
+  raise exception 'Manual import reused allocated FS';
+ exception when invalid_parameter_value then null; end;
+end $$;
+select public.dcc_service_admin_action(:'fs_req',2,'revise','Correct subject');
+reset role;
+set local role service_role;
+do $$ declare r uuid:=current_setting('dcc.qa.fs_req')::uuid; begin
+ if (public.dcc_service_employee(r,repeat('f',64),'status')->>'document_number') is distinct from 'SLK-KTG1-FS-2027-006' then raise exception 'FS number not visible to employee'; end if;
+ begin perform public.dcc_service_employee(r,repeat('f',64),'revise','{"registered":"2028-01-02","title":"QA FS","owner":"QA"}',3); raise exception 'FS year changed after allocation'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_employee(r,repeat('f',64),'revise','{"registered":"2027-02-02","title":"QA FS","owner":"QA","rackNo":"forged"}',3); raise exception 'FS employee revised internal field'; exception when invalid_parameter_value then null; end;
+end $$;
+select public.dcc_service_employee(:'fs_req',repeat('f',64),'revise','{"registered":"2027-02-02","title":"QA FS revised","owner":"QA Preparer"}',3);
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000001',true);
+do $$ declare r uuid:=current_setting('dcc.qa.fs_req')::uuid; s uuid:=current_setting('dcc.qa.fs_second')::uuid; n uuid:=current_setting('dcc.qa.fs_next')::uuid; begin
+ if (public.dcc_service_admin_action(r,4,'accept')->>'document_number') is distinct from 'SLK-KTG1-FS-2027-006' then raise exception 'FS reapproval changed number'; end if;
+ begin perform public.dcc_service_admin_action(r,5,'complete','','{"registered":"2027-02-02","title":"QA FS","owner":"QA","docNo":"SLK-KTG1-FS-2027-007"}'); raise exception 'FS altered assigned number accepted'; exception when invalid_parameter_value then null; end;
+ if (public.dcc_service_admin_action(s,1,'accept')->>'document_number') is distinct from 'SLK-KTG1-FS-2027-007' then raise exception 'FS reset across months'; end if;
+ perform public.dcc_service_admin_action(s,2,'cancel','Cancelled');
+ if (public.dcc_service_admin_action(current_setting('dcc.qa.fs_later')::uuid,1,'accept')->>'document_number') is distinct from 'SLK-KTG1-FS-2027-008' then raise exception 'Cancelled FS number reused'; end if;
+ if (public.dcc_service_admin_action(n,1,'accept')->>'document_number') is distinct from 'SLK-KTG1-FS-2028-001' then raise exception 'FS did not reset next year'; end if;
+end $$;
+select public.dcc_service_admin_action(:'fs_req',5,'complete','','{"registered":"2027-02-02","title":"QA FS revised","owner":"QA Preparer","docNo":"SLK-KTG1-FS-2027-006","rackNo":"FS-R1","hardCopy":"Yes"}');
+select public.dcc_service_admin_action(:'fs_req',5,'complete','','{}');
+do $$ declare r uuid:=current_setting('dcc.qa.fs_req')::uuid; begin
+ if (select count(*) from public.dcc_records where id='service-request-'||r::text and payload->>'serviceType'='fs' and payload->>'docNo'='SLK-KTG1-FS-2027-006' and payload->>'rackNo'='FS-R1')<>1 then raise exception 'FS MDL registration incorrect'; end if;
+end $$;
 reset role;
 do $$ begin
  if (select count(*) from public.dcc_service_request_history where request_id=current_setting('dcc.qa.req')::uuid and event='Completed')<>1 then raise exception 'Completion audit duplicated'; end if;
- if (select count(*) from public.dcc_service_requests where status='Completed')<>2 then raise exception 'Missing final status'; end if;
+ if (select count(*) from public.dcc_service_requests where status='Completed')<>3 then raise exception 'Missing final status'; end if;
 end $$;
 rollback;
 \echo PASS: service request authorization, revision, mandatory completion, exact-once MDL, tracking privacy and audit
