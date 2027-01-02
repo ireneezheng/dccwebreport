@@ -82,6 +82,46 @@ alter table public.dcc_service_requests enable row level security;
 alter table public.dcc_service_request_history enable row level security;
 revoke all on public.dcc_service_requests,public.dcc_service_request_history from public,anon,authenticated,service_role;
 
+-- NCR official numbers: one permanent allocation per request and one serial
+-- per document year across all departments/vendors/months. Cancelled numbers
+-- remain in this ledger. The year lock also protects concurrent MDL imports.
+create table if not exists public.dcc_ncr_number_allocations (
+ request_id uuid primary key references public.dcc_service_requests(id),
+ issue_year integer not null check(issue_year between 2000 and 2199),
+ serial integer not null check(serial between 1 and 9999),
+ document_number text not null unique,
+ created_at timestamptz not null default now(),
+ unique(issue_year,serial)
+);
+alter table public.dcc_ncr_number_allocations enable row level security;
+revoke all on public.dcc_ncr_number_allocations from public,anon,authenticated,service_role;
+
+create or replace function public.dcc_ncr_allocate(p_request uuid,p_date date,p_codes jsonb)
+returns text language plpgsql security definer set search_path='' as $$
+declare yr integer:=extract(year from p_date)::integer; seq integer; existing text; dep text; vendor text; number text;
+begin
+ select document_number into existing from public.dcc_ncr_number_allocations where request_id=p_request;
+ if found then return existing; end if;
+ if yr is null or yr not between 2000 and 2199 or jsonb_typeof(p_codes) is distinct from 'object' then raise exception 'NCR approval requires Department code and Vendor code' using errcode='22023'; end if;
+ dep:=upper(btrim(p_codes->>'departmentCode')); vendor:=upper(btrim(p_codes->>'vendorCode'));
+ if coalesce(dep,'') !~ '^[A-Z0-9]{1,20}$' or coalesce(vendor,'') !~ '^[A-Z0-9]{1,20}$' then raise exception 'Enter valid Department and Vendor codes (1–20 letters/numbers)' using errcode='22023'; end if;
+ perform pg_advisory_xact_lock(824065,yr);
+ -- Past MDL/manual numbers and previously recorded request numbers seed the
+ -- annual high-water mark; a gap is never filled by the allocator.
+ select greatest(
+  coalesce((select max(serial) from public.dcc_ncr_number_allocations where issue_year=yr),0),
+  coalesce((select max(right(n,4)::integer) from (
+   select upper(btrim(payload->>'docNo')) n from public.dcc_records where kind='doc'
+   union all select upper(btrim(fields->>'docNo')) from public.dcc_service_requests where service_type='ncr'
+  ) old_numbers where n ~ ('^SLK-KTG1-ST-NCR-[A-Z0-9]+-[A-Z0-9]+-(0[1-9]|1[0-2])'||yr::text||'-[0-9]{4}$')),0)
+ )+1 into seq;
+ if seq>9999 then raise exception 'NCR annual number range exhausted; contact DCC administrator' using errcode='22023'; end if;
+ number:='SLK-KTG1-ST-NCR-'||dep||'-'||vendor||'-'||to_char(p_date,'MMYYYY')||'-'||lpad(seq::text,4,'0');
+ insert into public.dcc_ncr_number_allocations(request_id,issue_year,serial,document_number) values(p_request,yr,seq,number);
+ return number;
+end $$;
+revoke all on function public.dcc_ncr_allocate(uuid,date,jsonb) from public,anon,authenticated,service_role;
+
 -- Generated from the eight Word-derived definitions in services.js.
 create or replace function public.dcc_service_manifest()
 returns jsonb language sql immutable set search_path='' as $$
@@ -135,47 +175,56 @@ begin
 end $$;
 create or replace function public.dcc_service_employee(p_id uuid,p_token text,p_action text,p_fields jsonb default null,p_version integer default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare r public.dcc_service_requests%rowtype; cleaned jsonb;
+declare r public.dcc_service_requests%rowtype; cleaned jsonb; assigned text;
 begin
  if p_token is null or p_token !~ '^[a-f0-9]{64}$' then raise exception 'Invalid request reference or code' using errcode='22023'; end if;
  select * into r from public.dcc_service_requests where id=p_id and token_hash=encode(sha256(convert_to(p_token,'UTF8')),'hex') for update;
  if not found then raise exception 'Invalid request reference or code' using errcode='22023'; end if;
+ select document_number into assigned from public.dcc_ncr_number_allocations where request_id=r.id;
  if p_action='revise' then
   if r.status<>'Revision Requested' or r.version is distinct from p_version then raise exception 'Request changed; check status again' using errcode='22023'; end if;
   cleaned:=public.dcc_service_validate(r.service_type,p_fields,false);
   if r.service_type='ncr' then
    if exists(select 1 from jsonb_object_keys(cleaned) k where k not in ('registered','title','owner')) or char_length(cleaned->>'owner')>100 then raise exception 'NCR employee fields are limited to Date, Document Subject and Prepared By' using errcode='22023'; end if;
+   if assigned is not null and to_char((cleaned->>'registered')::date,'MMYYYY')<>split_part(assigned,'-',7) then raise exception 'The assigned NCR number fixes its month/year; contact DCC for a new request' using errcode='22023'; end if;
    -- Preserve legacy/internal NCR fields instead of erasing them on revision.
    cleaned:=r.fields||cleaned;
   end if;
   update public.dcc_service_requests set fields=cleaned,status='Pending Approval',version=version+1,updated_at=now(),note='' where id=r.id returning * into r;
   insert into public.dcc_service_request_history(request_id,event) values(r.id,'Resubmitted');
  elsif p_action<>'status' then raise exception 'Unknown action' using errcode='22023'; end if;
- return jsonb_build_object('id',r.id,'service_type',r.service_type,'status',r.status,'fields',r.fields,'version',r.version,'note',r.note,'created_at',r.created_at,'updated_at',r.updated_at);
+ return jsonb_build_object('id',r.id,'service_type',r.service_type,'status',r.status,'fields',r.fields,'document_number',coalesce(assigned,case when r.service_type='ncr' and r.status='Completed' then r.fields->>'docNo' end),'version',r.version,'note',r.note,'created_at',r.created_at,'updated_at',r.updated_at);
 end $$;
 create or replace function public.dcc_service_admin_queue(p_offset integer default 0,p_limit integer default 200)
 returns setof jsonb language plpgsql stable security definer set search_path='' as $$
 begin
  perform public.dcc_service_require_admin();
  if p_offset is null or p_offset<0 or p_limit is null or p_limit not between 1 and 200 then raise exception 'Invalid page' using errcode='22023'; end if;
- return query select (to_jsonb(r)-'token_hash'-'initial_hash'-'request_key')||jsonb_build_object('history',coalesce((select jsonb_agg(jsonb_build_object('event',h.event,'note',h.note,'actor',m.display_name,'at',h.occurred_at) order by h.id) from public.dcc_service_request_history h left join public.dcc_members m on m.user_id=h.actor where h.request_id=r.id),'[]'::jsonb)) from public.dcc_service_requests r order by r.created_at desc,r.id desc offset p_offset limit p_limit;
+ return query select (to_jsonb(r)-'token_hash'-'initial_hash'-'request_key')||jsonb_build_object('document_number',coalesce((select a.document_number from public.dcc_ncr_number_allocations a where a.request_id=r.id),case when r.service_type='ncr' and r.status='Completed' then r.fields->>'docNo' end),'history',coalesce((select jsonb_agg(jsonb_build_object('event',h.event,'note',h.note,'actor',m.display_name,'at',h.occurred_at) order by h.id) from public.dcc_service_request_history h left join public.dcc_members m on m.user_id=h.actor where h.request_id=r.id),'[]'::jsonb)) from public.dcc_service_requests r order by r.created_at desc,r.id desc offset p_offset limit p_limit;
 end $$;
 create or replace function public.dcc_service_admin_action(p_id uuid,p_version integer,p_action text,p_note text default '',p_fields jsonb default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare actor uuid:=public.dcc_service_require_admin(); r public.dcc_service_requests%rowtype; next_status text; cleaned jsonb; record_id text; payload jsonb;
+declare actor uuid:=public.dcc_service_require_admin(); r public.dcc_service_requests%rowtype; next_status text; cleaned jsonb; record_id text; payload jsonb; assigned text; allocated_now boolean:=false;
 begin
  select * into r from public.dcc_service_requests where id=p_id for update;
  if not found then raise exception 'Request not found' using errcode='22023'; end if;
+ select document_number into assigned from public.dcc_ncr_number_allocations where request_id=r.id;
  -- Retry after a committed completion is safe. Never insert a second MDL row.
  if r.status='Completed' and p_action='complete' then return jsonb_build_object('id',r.id,'status',r.status,'mdl_record_id',r.mdl_record_id); end if;
  if r.version is distinct from p_version then raise exception 'Request changed; refresh and try again' using errcode='40001'; end if;
  if char_length(coalesce(p_note,''))>1000 then raise exception 'Note is too long' using errcode='22023'; end if;
  case p_action
- when 'accept' then if r.status<>'Pending Approval' then raise exception 'Cannot accept this status'; end if; next_status:='In Progress';
+ when 'accept' then
+  if r.status<>'Pending Approval' then raise exception 'Cannot accept this status'; end if; next_status:='In Progress';
+  if r.service_type='ncr' and assigned is null then assigned:=public.dcc_ncr_allocate(r.id,(r.fields->>'registered')::date,p_fields); allocated_now:=true; end if;
+ when 'allocate_ncr' then
+  if r.service_type<>'ncr' or r.status<>'In Progress' or assigned is not null then raise exception 'An unnumbered in-progress NCR is required' using errcode='22023'; end if;
+  assigned:=public.dcc_ncr_allocate(r.id,(r.fields->>'registered')::date,p_fields); allocated_now:=true; next_status:='In Progress';
  when 'revise' then if r.status not in ('Pending Approval','In Progress') or coalesce(btrim(p_note),'')='' then raise exception 'Revision requires a note and open request'; end if; next_status:='Revision Requested';
  when 'cancel' then if r.status not in ('Pending Approval','In Progress','Revision Requested') or coalesce(btrim(p_note),'')='' then raise exception 'Cancellation requires a note and open request'; end if; next_status:='Cancelled';
  when 'complete' then
   if r.status<>'In Progress' then raise exception 'Accept this request before completion'; end if;
+  if r.service_type='ncr' and (assigned is null or p_fields->>'docNo' is distinct from assigned) then raise exception 'Use the automatically allocated NCR document number' using errcode='22023'; end if;
   cleaned:=public.dcc_service_validate(r.service_type,p_fields,true); next_status:='Completed'; record_id:='service-request-'||r.id::text;
  else raise exception 'Unknown action' using errcode='22023'; end case;
  if p_action='complete' then
@@ -183,21 +232,34 @@ begin
   payload:=cleaned||jsonb_build_object('id',record_id,'serviceType',r.service_type,'serviceRequestId',r.id,'category',case when r.service_type='contract' then 'Contract / Agreement' else 'Other' end,'direction',case when r.service_type='trans-in' then 'Incoming' when r.service_type='trans-out' then 'Outgoing' else 'Internal' end,'department',r.department,'status','Approved','completed',(now() at time zone 'Asia/Jakarta')::date,'history','[]'::jsonb);
   insert into public.dcc_records(id,kind,payload,created_by,updated_by) values(record_id,'doc',payload,actor,actor);
  else
-  update public.dcc_service_requests set status=next_status,version=version+1,note=coalesce(btrim(p_note),''),updated_at=now() where id=r.id;
+  update public.dcc_service_requests set status=next_status,version=version+1,note=coalesce(btrim(p_note),''),updated_at=now(),
+   fields=case when assigned is not null then r.fields||jsonb_build_object('docNo',assigned) else r.fields end,
+   department=case when allocated_now and r.department='' then split_part(assigned,'-',5) else r.department end where id=r.id;
  end if;
+ if allocated_now then insert into public.dcc_service_request_history(request_id,event,actor,note) values(r.id,'Document number allocated',actor,assigned); end if;
  insert into public.dcc_service_request_history(request_id,event,actor,note) values(r.id,next_status,actor,coalesce(btrim(p_note),''));
- return jsonb_build_object('id',r.id,'status',next_status,'mdl_record_id',record_id);
+ return jsonb_build_object('id',r.id,'status',next_status,'mdl_record_id',record_id,'document_number',assigned);
 end $$;
 -- Keep the completed MDL link immutable and prevent manual deletion/forgery.
 create or replace function public.dcc_service_guard_mdl()
 returns trigger language plpgsql security definer set search_path='' as $$
-declare r public.dcc_service_requests%rowtype;
+declare r public.dcc_service_requests%rowtype; parsed text[]; reservation public.dcc_ncr_number_allocations%rowtype;
 begin
  if tg_op='DELETE' then
   if old.payload ? 'serviceRequestId' then raise exception 'Completed service records cannot be deleted; archive instead'; end if; return old;
  end if;
  if tg_op='UPDATE' and (old.payload ? 'serviceRequestId' or new.payload ? 'serviceRequestId') then
   if new.payload->>'serviceRequestId' is distinct from old.payload->>'serviceRequestId' or new.payload->>'serviceType' is distinct from old.payload->>'serviceType' or new.payload->>'docNo' is distinct from old.payload->>'docNo' then raise exception 'Completed service request link, category and number are immutable'; end if;
+ end if;
+ -- Manual register writes/imports may not take a reserved NCR serial, even
+ -- with a different department or vendor prefix. Serialize with allocation.
+ if new.kind='doc' and (tg_op='INSERT' or new.payload->>'docNo' is distinct from old.payload->>'docNo') then
+  parsed:=regexp_match(upper(btrim(new.payload->>'docNo')),'^SLK-KTG1-ST-NCR-[A-Z0-9]+-[A-Z0-9]+-(0[1-9]|1[0-2])([0-9]{4})-([0-9]{4})$');
+  if parsed is not null then
+   perform pg_advisory_xact_lock(824065,parsed[2]::integer);
+   select * into reservation from public.dcc_ncr_number_allocations where issue_year=parsed[2]::integer and serial=parsed[3]::integer;
+   if found and (new.payload->>'serviceRequestId' is distinct from reservation.request_id::text or new.payload->>'docNo' is distinct from reservation.document_number) then raise exception 'NCR number already reserved for a request' using errcode='22023'; end if;
+  end if;
  end if;
  if new.payload ? 'serviceRequestId' then
   select * into r from public.dcc_service_requests where id::text=new.payload->>'serviceRequestId' and mdl_record_id=new.id and status='Completed';

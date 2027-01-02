@@ -193,6 +193,7 @@ const mock=String.raw`
   const serviceApiMock=String.raw`
   (()=>{
     const row={id:"73000000-0000-0000-0000-000000000001",service_type:"mou",requester_name:"QA Employee",department:"DCC",status:"Pending Approval",version:1,fields:{title:"Service MOU QA",registered:"2026-12-29",to:"QA Partner"},history:[]};
+    const ncrAdmin={id:"73000000-0000-0000-0000-000000000009",service_type:"ncr",requester_name:"QA Preparer",department:"",status:"Pending Approval",version:1,fields:{registered:"2027-01-02",title:"NCR QA Admin",owner:"QA Preparer"},history:[]};
     window.DCCServiceRequestAPI={
       mode:()=>"live",config:()=>({siteKey:"test"}),
       employee:async(action,p,token)=>{
@@ -205,18 +206,30 @@ const mock=String.raw`
           if(p.serviceType!=="mou"||p.fields.title!=="Service MOU QA")throw Error("Incorrect category or fields");return {id:row.id};
         }
         if(p.id===ncr.id){
+          if(action==="status"&&token==="f".repeat(64))return {request:{...ncr,status:"In Progress",document_number:"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001",fields:{...ncr.fields,docNo:"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001"},version:2}};
           if(action==="status")return {request:{...ncr,status:"Revision Requested",note:"Check subject",version:2}};
           if(Object.keys(p.fields).sort().join(",")!=="owner,registered,title")throw Error("Incorrect NCR revision fields");
           return {request:{...ncr,status:"Pending Approval",fields:{...ncr.fields,...p.fields},version:3}};
         }
         if(action==="status")return {request:{...row,status:"Revision Requested",note:"Add destination",version:2}};return {request:{...row,status:"Pending Approval",fields:p.fields,version:3}}
       },
-      queue:async()=>[structuredClone(row)],
+      queue:async()=>[structuredClone(row),structuredClone(ncrAdmin)],
       action:async(client,id,v,action,note,fields)=>{
-        if(v!==row.version)throw Error("Stale QA request");
-        if(action==="accept")row.status="In Progress";
-        if(action==="complete"){row.status="Completed";row.mdl_record_id="service-request-"+row.id;row.fields=fields;await window.DCCCloud.save("doc",{id:row.mdl_record_id,...fields,serviceType:"mou",serviceRequestId:row.id,status:"Approved"},null)}
-        row.version++;return {id:row.id,status:row.status,mdl_record_id:row.mdl_record_id};
+        const target=id===ncrAdmin.id?ncrAdmin:row;
+        if(v!==target.version)throw Error("Stale QA request");
+        if(action==="accept"){
+          target.status="In Progress";
+          if(target===ncrAdmin){
+            if(fields?.departmentCode!=="MNT"||fields?.vendorCode!=="DFE")throw Error("NCR codes missing");
+            target.document_number="SLK-KTG1-ST-NCR-MNT-DFE-012027-0001";target.fields.docNo=target.document_number;
+          }
+        }
+        if(action==="complete"){
+          if(target===ncrAdmin&&fields.docNo!==target.document_number)throw Error("NCR assigned number missing");
+          target.status="Completed";target.mdl_record_id="service-request-"+target.id;target.fields=fields;
+          await window.DCCCloud.save("doc",{id:target.mdl_record_id,...fields,serviceType:target.service_type,serviceRequestId:target.id,status:"Approved"},null)
+        }
+        target.version++;return {id:target.id,status:target.status,mdl_record_id:target.mdl_record_id,document_number:target.document_number};
       }
     };
     window.turnstile={render:(host,opts)=>{opts.callback("mock-challenge");return 1},remove:()=>{}};
@@ -308,7 +321,7 @@ const mock=String.raw`
   await admin.getByRole("button",{name:"Continue with Google"}).click();
   await admin.locator('[data-page="requests"]').click();
   await admin.locator('[data-request-panel="services"]').click();
-  await admin.getByRole("button",{name:"Review",exact:true}).click();
+  await admin.getByRole("row").filter({hasText:"Service MOU QA"}).getByRole("button",{name:"Review",exact:true}).click();
   await admin.getByRole("button",{name:"Accept",exact:true}).click();
   await admin.getByRole("button",{name:"Complete & register MDL"}).waitFor();
   assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceRequestId)),false);
@@ -316,6 +329,27 @@ const mock=String.raw`
   await admin.locator('[name="field-owner"]').fill("QA DCC");
   await admin.getByRole("button",{name:"Complete & register MDL"}).click();
   await admin.getByText("MDL registered:",{exact:false}).waitFor();
+  await admin.getByRole("row").filter({hasText:"NCR QA Admin"}).getByRole("button",{name:"Review",exact:true}).click();
+  await admin.getByRole("button",{name:"Accept & assign number",exact:true}).click();
+  await admin.getByText("Enter the Department and Vendor codes (letters/numbers only).",{exact:true}).waitFor();
+  await admin.getByLabel("Department code").fill("mnt");await admin.getByLabel("Vendor code").fill("dfe");
+  await admin.getByRole("button",{name:"Accept & assign number",exact:true}).click();
+  await admin.locator("[data-ncr-number]").filter({hasText:"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001"}).waitFor();
+  assert.equal(await admin.locator('[name="field-docNo"]').inputValue(),"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001");
+  assert.equal(await admin.locator('[name="field-docNo"]').evaluate(el=>el.readOnly),true);
+  assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceType==="ncr")),false);
+  const ncrTracking=await svc.newPage();
+  await ncrTracking.goto(base+"request-services.html?type=ncr&view=track");
+  await ncrTracking.locator('[name="id"]').fill("73000000-0000-0000-0000-000000000009");
+  await ncrTracking.locator('[name="token"]').fill("f".repeat(64));
+  await ncrTracking.getByRole("button",{name:"Check status",exact:true}).click();
+  await ncrTracking.locator("[data-ncr-number]").filter({hasText:"SLK-KTG1-ST-NCR-MNT-DFE-012027-0001"}).waitFor();
+  await ncrTracking.close();
+  await admin.locator('[name="field-rackNo"]').fill("R1");
+  await admin.getByRole("button",{name:"Complete & register MDL"}).click();
+  await admin.getByText("MDL registered:",{exact:false}).waitFor();
+  assert.equal(await admin.evaluate(()=>window.__workspaceQA.data.documents.some(d=>d.serviceType==="ncr"&&d.docNo==="SLK-KTG1-ST-NCR-MNT-DFE-012027-0001")),true);
+  console.log("PASS: NCR approval assigns readonly number, employee tracking displays it, admin completes to MDL");
   await admin.locator('[data-page="services"]').click();
   await admin.locator("#service-filter").selectOption("mou");
   await admin.getByText("QA-SERVICE-MOU",{exact:true}).waitFor();

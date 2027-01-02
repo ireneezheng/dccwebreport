@@ -13,6 +13,7 @@ do $$ begin
 end $$;
 do $$ begin
  if has_function_privilege('anon','public.dcc_service_submit(uuid,text,text,text,text,jsonb)','execute') or has_function_privilege('authenticated','public.dcc_service_employee(uuid,text,text,jsonb,integer)','execute') or has_table_privilege('anon','public.dcc_service_requests','select') then raise exception 'Public ACL bypass'; end if;
+ if has_function_privilege('authenticated','public.dcc_ncr_allocate(uuid,date,jsonb)','execute') or has_table_privilege('authenticated','public.dcc_ncr_number_allocations','insert') then raise exception 'NCR allocation ACL bypass'; end if;
  if has_function_privilege('anon','public.dcc_service_public_rate_check(text,integer,integer)','execute')
   or has_function_privilege('authenticated','public.dcc_service_public_rate_check(text,integer,integer)','execute')
   or has_table_privilege('authenticated','public.dcc_service_admins','insert')
@@ -35,6 +36,12 @@ do $$ declare r uuid:=current_setting('dcc.qa.req')::uuid; begin
 end $$;
 select public.dcc_service_submit('73000000-0000-0000-0000-000000000009',repeat('d',64),'ncr',null,null,'{"registered":"2027-01-02","title":"QA NCR","owner":"QA Preparer"}') as ncr_req \gset
 select set_config('dcc.qa.ncr_req',:'ncr_req',true);
+select public.dcc_service_submit('73000000-0000-0000-0000-000000000010',repeat('e',64),'ncr',null,null,'{"registered":"2027-05-02","title":"QA NCR May","owner":"QA Preparer"}') as ncr_may \gset
+select public.dcc_service_submit('73000000-0000-0000-0000-000000000011',repeat('e',64),'ncr',null,null,'{"registered":"2027-06-02","title":"QA NCR Jun","owner":"QA Preparer"}') as ncr_jun \gset
+select public.dcc_service_submit('73000000-0000-0000-0000-000000000012',repeat('e',64),'ncr',null,null,'{"registered":"2028-01-02","title":"QA NCR next year","owner":"QA Preparer"}') as ncr_next \gset
+select set_config('dcc.qa.ncr_may',:'ncr_may',true);
+select set_config('dcc.qa.ncr_jun',:'ncr_jun',true);
+select set_config('dcc.qa.ncr_next',:'ncr_next',true);
 do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
  if public.dcc_service_submit('73000000-0000-0000-0000-000000000009',repeat('d',64),'ncr',null,null,'{"registered":"2027-01-02","title":"QA NCR","owner":"QA Preparer"}')<>r then raise exception 'NCR duplicate submission'; end if;
  begin perform public.dcc_service_submit(gen_random_uuid(),repeat('d',64),'ncr',null,null,'{"title":"QA NCR","registered":"2027-01-02"}'); raise exception 'Missing NCR Prepared By allowed'; exception when invalid_parameter_value then null; end;
@@ -66,14 +73,43 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000001',true);
 select public.dcc_service_admin_action(:'req',3,'accept');
-select public.dcc_service_admin_action(:'ncr_req',3,'accept');
+-- Seed the new series from existing historical/imported NCR numbers.
+insert into public.dcc_records(id,kind,payload,created_by,updated_by) values('qa-ncr-existing','doc','{"docNo":"SLK-KTG1-ST-NCR-MNT-DFE-012027-0099","serviceType":"ncr","registered":"2027-01-01","title":"Existing NCR"}','73000000-0000-0000-0000-000000000001','73000000-0000-0000-0000-000000000001');
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
+ begin perform public.dcc_service_admin_action(r,3,'accept'); raise exception 'NCR approval allowed missing codes'; exception when invalid_parameter_value then null; end;
+ if (public.dcc_service_admin_action(r,3,'accept','','{"departmentCode":"mnt","vendorCode":"dfe"}')->>'document_number') is distinct from 'SLK-KTG1-ST-NCR-MNT-DFE-012027-0100' then raise exception 'NCR historical seed/number incorrect'; end if;
+end $$;
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_may')::uuid; begin
+ if (public.dcc_service_admin_action(r,1,'accept','','{"departmentCode":"ELC","vendorCode":"ABC"}')->>'document_number') is distinct from 'SLK-KTG1-ST-NCR-ELC-ABC-052027-0101' then raise exception 'NCR reset across month/code'; end if;
+end $$;
+select public.dcc_service_admin_action(:'ncr_may',2,'revise','Confirm date');
+reset role;
+set local role service_role;
+do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; m uuid:=current_setting('dcc.qa.ncr_may')::uuid; begin
+ if (public.dcc_service_employee(r,repeat('d',64),'status')->>'document_number') is distinct from 'SLK-KTG1-ST-NCR-MNT-DFE-012027-0100' then raise exception 'Assigned number not shared with employee'; end if;
+ begin perform public.dcc_service_employee(m,repeat('e',64),'revise','{"registered":"2027-06-02","title":"New month","owner":"QA Preparer"}',3); raise exception 'Reserved NCR date changed month'; exception when invalid_parameter_value then null; end;
+end $$;
+select public.dcc_service_employee(:'ncr_may',repeat('e',64),'revise','{"registered":"2027-05-03","title":"QA NCR May revised","owner":"QA Preparer"}',3);
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','73000000-0000-0000-0000-000000000001',true);
+do $$ declare m uuid:=current_setting('dcc.qa.ncr_may')::uuid; j uuid:=current_setting('dcc.qa.ncr_jun')::uuid; n uuid:=current_setting('dcc.qa.ncr_next')::uuid; begin
+ if (public.dcc_service_admin_action(m,4,'accept')->>'document_number') is distinct from 'SLK-KTG1-ST-NCR-ELC-ABC-052027-0101' then raise exception 'NCR reapproval changed reserved number'; end if;
+ perform public.dcc_service_admin_action(m,5,'cancel','Cancelled');
+ if (public.dcc_service_admin_action(j,1,'accept','','{"departmentCode":"MNT","vendorCode":"DFE"}')->>'document_number') is distinct from 'SLK-KTG1-ST-NCR-MNT-DFE-062027-0102' then raise exception 'Cancelled NCR number reused'; end if;
+ if (public.dcc_service_admin_action(n,1,'accept','','{"departmentCode":"MNT","vendorCode":"DFE"}')->>'document_number') is distinct from 'SLK-KTG1-ST-NCR-MNT-DFE-012028-0001' then raise exception 'Next year NCR did not reset'; end if;
+ begin
+  insert into public.dcc_records(id,kind,payload,created_by,updated_by) values('qa-ncr-collision','doc','{"docNo":"SLK-KTG1-ST-NCR-OTHER-ABC-092027-0101"}','73000000-0000-0000-0000-000000000001','73000000-0000-0000-0000-000000000001');
+  raise exception 'Manual import reused allocated serial';
+ exception when invalid_parameter_value then null; end;
+end $$;
 do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
  if exists(select 1 from public.dcc_records where id='service-request-'||r::text) then raise exception 'NCR entered MDL before completion'; end if;
- begin perform public.dcc_service_admin_action(r,4,'complete','','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer"}'); raise exception 'NCR completion allowed missing document number'; exception when invalid_parameter_value then null; end;
+ begin perform public.dcc_service_admin_action(r,4,'complete','','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer"}'); raise exception 'NCR completion allowed missing assigned document number'; exception when invalid_parameter_value then null; end;
 end $$;
-select public.dcc_service_admin_action(:'ncr_req',4,'complete','','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer","docNo":"SLK-KTG1-ST-NCR-MNT-DFE-012027-0099","hardCopy":"Yes","rackNo":"R1","remarks":"Completed by DCC"}');
+select public.dcc_service_admin_action(:'ncr_req',4,'complete','','{"registered":"2027-01-02","title":"QA NCR revised","owner":"QA Preparer","docNo":"SLK-KTG1-ST-NCR-MNT-DFE-012027-0100","hardCopy":"Yes","rackNo":"R1","remarks":"Completed by DCC"}');
 do $$ declare r uuid:=current_setting('dcc.qa.ncr_req')::uuid; begin
- if not exists(select 1 from public.dcc_records where id='service-request-'||r::text and payload->>'docNo'='SLK-KTG1-ST-NCR-MNT-DFE-012027-0099' and payload->>'rackNo'='R1' and payload->>'owner'='QA Preparer') then raise exception 'NCR admin fields not registered in MDL'; end if;
+ if not exists(select 1 from public.dcc_records where id='service-request-'||r::text and payload->>'docNo'='SLK-KTG1-ST-NCR-MNT-DFE-012027-0100' and payload->>'rackNo'='R1' and payload->>'owner'='QA Preparer') then raise exception 'NCR admin fields not registered in MDL'; end if;
 end $$;
 do $$ declare r uuid:=current_setting('dcc.qa.req')::uuid; begin
  if exists(select 1 from public.dcc_records where id='service-request-'||r::text) then raise exception 'Accept wrote MDL'; end if;
