@@ -8,7 +8,11 @@ const root=process.cwd(),mime={".html":"text/html",".js":"application/javascript
   const ctx=await b.newContext();await ctx.route("**/*",route=>route.request().url().startsWith(base)?route.continue():route.abort());
   await ctx.route("**/request-config.js",r=>r.fulfill({contentType:"application/javascript",body:"window.DCC_REQUESTS_CONFIG={mode:\"demo\",zoomMode:\"demo\"};"}));
   const employee=await ctx.newPage(),admin=await ctx.newPage();
-  await employee.goto(base+"request.html");await employee.getByRole("link",{name:"Zoom meetings Preview"}).click();
+  await employee.goto(base+"request.html");
+  const requestType=employee.getByRole("combobox",{name:"Request Type",exact:true});
+  assert.deepEqual(await requestType.locator("option").evaluateAll(options=>options.map(o=>o.value)),["letter","zoom"]);
+  await requestType.selectOption("zoom");await employee.waitForURL("**/request-zoom.html");
+  assert.equal(await requestType.inputValue(),"zoom");
   await employee.getByLabel("Requester").fill("Demo Irene");await employee.getByLabel("Department").fill("Technical");await employee.getByLabel("Meeting title").fill("QA overlapping meeting");
   await employee.getByLabel("Start time").fill("09:30");await employee.getByLabel("End time").fill("10:30");
   await employee.getByLabel("Participants").fill("Synthetic team");await employee.getByLabel("Translator required").selectOption("Yes");await employee.getByLabel("Recording required").selectOption("No");
